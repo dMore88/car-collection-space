@@ -26,7 +26,7 @@ Milestone = release → git tag
 - [ ] Empty scene: camera, orbit, ground
 
 ### v0.2 Shapes
-- [ ] Wheel-unit spec: fixed 15" unit, hardpoints, proportion parameters
+- [ ] Measure spec: real meters, 1:64 scale, fixed 15" unit, 8 × 5 cm box, hardpoints, proportion parameters
 - [ ] Side-view references: 5–10 real cars per archetype
 - [ ] Average hardpoints → signature line per archetype
 - [ ] 2D Shape Lab: vector lines on the wheel grid + sliders
@@ -38,7 +38,8 @@ Milestone = release → git tag
 - [ ] Blender pipeline: naming, sockets, shape keys, export
 - [ ] Coupe model (body + 1 rim + 1 tire), arches that adapt to wheel size
 - [ ] 3D Lab with free sliders
-- [ ] Export `limits.json`
+- [ ] Export `limits.json` (clamped to the 8 × 5 cm box)
+- [ ] Show car size in cm at 1:64
 
 ### v0.4 Creator
 - [ ] Archetype picker (Clay)
@@ -61,7 +62,7 @@ Milestone = release → git tag
 ## Open questions
 - App name
 - Base visual style
-- 27" wheels: in or out (test in the 3D Lab)
+- Large off-road wheels: in or out (test in the 3D Lab)
 - Garage storage: browser only for v1 *(proposed)* or accounts later
 - Collector card design
 - Final shape limits (set in the 3D Lab)
@@ -71,4 +72,5 @@ Milestone = release → git tag
 - 2026-12-21: v1 = Coupe, Muscle, SUV · 4 render styles · desktop first · no real cars or brands
 - 2026-12-21: Stack = Blender for models, Three.js (R3F) for the app
 - 2026-12-21: Archetype = signature line (fixed) + proportions + wheels
-- 2026-12-21: 1 unit = 15" wheel, fixed; wheel size is a separate choice
+- 2026-12-21: 1 unit = whole 15" wheel (~63 cm real), fixed; wheel size is a separate choice
+- 2026-12-21: Real measures in meters · true 1:64 scale · metric · 8 × 5 cm box limit

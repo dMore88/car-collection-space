@@ -35,25 +35,42 @@ The sliders stretch the line but never change its type.
 
 Hardpoints: front bumper · hood front · cowl (windshield base) · roof start · roof end · tail top · rear bumper · beltline · ground clearance.
 
-## Shape system: wheel units
-- **1 unit = one 15" wheel (simulated). The unit never changes.** All body proportions are measured in it, as in car drawing.
-- **Wheel size is a separate choice**, so the same body can take small or large wheels.
-- Wheels are anchors; the body and wheel arches adapt around them.
+## Shape system: real measures, scale, wheel units
+```
+REAL WORLD (truth)        SCALE 1:64                 WHEEL UNITS (drawing tool)
+car in meters      ÷64 →  car in cm on the desk      proportions counted in wheels
+4.5 m coupe               7.0 cm                     ~7 wheels long
+```
+- **Models are built in real meters** (Blender and glTF use meters).
+- **Scale is a display conversion:** "your car measures 7.2 cm at 1:64". v1 has one scale: **1:64**.
+- **Metric everywhere** (cm / mm). Inches only to name rims, as the industry does.
+- **1 unit = one whole 15" wheel with tire ≈ 63 cm real ≈ 1 cm at 1:64. The unit never changes.**
+- **Wheel size is a separate choice**, so the same body can take small or large wheels. Wheels are anchors; the body and arches adapt around them.
+- **Box limit: 8 × 5 cm** at 1:64 → max ~5.1 m real length (~8 units), max width 5 cm. True scale, no "fit the box" shrinking.
+
+| Rim | Whole wheel (real) | At 1:64 |
+|---|---|---|
+| 13" | ~57 cm | 0.9 cm |
+| 16" | ~65 cm | 1.0 cm |
+| 20" | ~74 cm | 1.2 cm |
+
+Off-road tires are named by whole-wheel size (e.g. "33 inch"); use that convention when testing large wheels.
 
 ## v1 scope
 | Area | v1 |
 |---|---|
 | Archetypes | Coupe, Muscle, SUV |
-| Model style | Original, no logos · simplified scale-model look · soft edges · tinted windows, no interior (1:64 feel) |
+| Scale | 1:64 · metric · 8 × 5 cm box limit |
+| Model style | Original, no logos · simplified scale-model look · soft edges · tinted windows, no interior |
 | Shape (units) | Wheelbase (2.5–6 to explore), front/rear overhang, roof height, width, ride height |
-| Wheels | 3 size presets ~13" / 16" / 20" (27" to test in the Lab) · 3 rims · 1 tire |
+| Wheels | 3 rim presets 13" / 16" / 20" (large off-road wheels to test in the Lab) · 3 rims · 1 tire |
 | Parts | 2 front bumpers |
 | Paint | Palette + custom color · gloss / metallic / matte · second color (roof or lower body) · rim color |
 | Decals | Race number · 2–3 stripe styles |
 | Render styles | Base (our own) · Realistic · Clay · Glass |
 | Collect | Collector card screenshot · saved garage |
 
-**Not in v1:** low-poly style, more archetypes, scales (1:64 / 1:24), liveries, accounts, mobile.
+**Not in v1:** low-poly style, more archetypes, other scales (1:43, 1:24…), liveries, accounts, mobile.
 
 ## Base visual style
 **Not defined yet.** Research first: stylized 3D render, soft 3D illustration, 3D diorama, miniature render, 3D editorial illustration, grainy 3D render, clay render. Sources: Behance, Dribbble, ArtStation, Awwwards (three.js), Pinterest.
@@ -76,7 +93,7 @@ Three.js is enough for the app, including the realistic style. Blender's offline
 ## Internal tools
 - **2D Shape Lab:** each archetype's signature line as a vector profile on the wheel grid, plus sliders, to check the line survives every proportion.
 - **3D Lab** (`/lab`): sliders with no limits, to test the look and set the app's limits.
-- **`limits.json`:** the one file with the rules the production app reads.
+- **`limits.json`:** the one file with the rules the production app reads (always inside the 8 × 5 cm box).
 
 ```
 Labs (free sliders) ──export──► limits.json ──► App (limited sliders)
