@@ -12,8 +12,8 @@ Milestone = release → git tag
 | Release | Goal | Done when |
 |---|---|---|
 | v0.1 Foundation | App skeleton deployed | Empty 3D viewer live with PR previews |
-| v0.2 Shapes | Archetypes defined in 2D | Coupe, Muscle, SUV tuned in the 2D Shape Lab |
-| v0.3 Look | Base style + first model | One coupe in the base style, loaded in the 3D Lab |
+| v0.2 Shapes | Signature lines defined in 2D | Coupe, Muscle, SUV lines hold across all sliders in the 2D Shape Lab |
+| v0.3 Look | Base style + first model | Base style chosen · one coupe in it, loaded in the 3D Lab |
 | v0.4 Creator | Clay → Shape → Dress | Coupe fully customizable within `limits.json` |
 | v0.5 Range | All archetypes + styles | Muscle and SUV added · 4 render styles |
 | **v1.0 Collect** | Release | Collector card + saved garage · polish |
@@ -26,21 +26,25 @@ Milestone = release → git tag
 - [ ] Empty scene: camera, orbit, ground
 
 ### v0.2 Shapes
-- [ ] Wheel-unit spec (list of proportion parameters)
-- [ ] 2D Shape Lab: SVG side profiles + sliders
+- [ ] Wheel-unit spec: fixed 15" unit, hardpoints, proportion parameters
+- [ ] Side-view references: 5–10 real cars per archetype
+- [ ] Average hardpoints → signature line per archetype
+- [ ] 2D Shape Lab: vector lines on the wheel grid + sliders
 - [ ] Coupe, Muscle, SUV presets
 
 ### v0.3 Look
-- [ ] Base style exploration (scene, light, grain, type)
+- [ ] Style research: moodboard from the search terms in README
+- [ ] Pick the base style (scene, light, grain, type)
 - [ ] Blender pipeline: naming, sockets, shape keys, export
-- [ ] Coupe model (body + 1 rim + 1 tire)
+- [ ] Coupe model (body + 1 rim + 1 tire), arches that adapt to wheel size
 - [ ] 3D Lab with free sliders
 - [ ] Export `limits.json`
 
 ### v0.4 Creator
 - [ ] Archetype picker (Clay)
 - [ ] Shape sliders (Shape)
-- [ ] Parts: 3 rims, 1 tire, 2 bumpers (Dress)
+- [ ] Wheels: 3 size presets, 3 rims, 1 tire (Dress)
+- [ ] Parts: 2 front bumpers (Dress)
 - [ ] Paint: colors, finishes, second color, rim color
 - [ ] Decals: race number, stripes
 
@@ -56,6 +60,8 @@ Milestone = release → git tag
 
 ## Open questions
 - App name
+- Base visual style
+- 27" wheels: in or out (test in the 3D Lab)
 - Garage storage: browser only for v1 *(proposed)* or accounts later
 - Collector card design
 - Final shape limits (set in the 3D Lab)
@@ -64,3 +70,5 @@ Milestone = release → git tag
 ## Decisions
 - 2026-12-21: v1 = Coupe, Muscle, SUV · 4 render styles · desktop first · no real cars or brands
 - 2026-12-21: Stack = Blender for models, Three.js (R3F) for the app
+- 2026-12-21: Archetype = signature line (fixed) + proportions + wheels
+- 2026-12-21: 1 unit = 15" wheel, fixed; wheel size is a separate choice
