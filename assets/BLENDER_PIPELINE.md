@@ -43,7 +43,7 @@ The body is **one mesh with shape keys**. Each key is a full-range move, and the
 
 | Shape key | What it moves | Range at weight 0 → 1 |
 |---|---|---|
-| `sk_wheelbase` | rear half of the body along X | −0.5 m → +0.5 m (around the base) |
+| `sk_wheelbase_trim` | fine trim only; the real range comes from **sections** | −0.15 m → +0.15 m |
 | `sk_overhang_front` | nose verts along X | −0.3 m → +0.3 m |
 | `sk_overhang_rear` | tail verts along X | −0.3 m → +0.3 m |
 | `sk_width` | sides along Y | −0.15 m → +0.15 m |
@@ -57,8 +57,8 @@ Rules:
 - Keys must not overlap verts that belong to another key's job, so they add cleanly.
 - If a proportion needs a key that bends the signature line, it's the wrong key: use **sections** (below).
 
-### Sections (fallback when a shape key distorts)
-For big ranges (wheelbase 2.5–6 units), split the body at the B-pillar and at the axles into `coupe_body_front`, `coupe_body_mid`, `coupe_body_rear`. The app slides front/rear and stretches only `mid` along X. Seams hide under the door lines.
+### Sections (wheelbase, and any key that distorts)
+Wheelbase spans 2.5–6 units (≈ 1.6–3.8 m) in scope and more in the Lab: no shape key covers that without bending the line. So the body is always split into `coupe_body_front` (nose + front arch), `coupe_body_mid` (between the arches) and `coupe_body_rear` (rear arch + tail). Cuts sit just behind the front arch and just ahead of the rear arch, so arches and their `sk_arch_*` keys stay rigid. The app slides front/rear with the axles and stretches only `mid` along X (the mid section has no curvature along X, so the stretch is clean). Seams hide under the door lines.
 
 ## 5. Topology and look
 - Scale-model look: **soft edges**. Bevel modifier (2–3 segments, ~8 mm real) applied before export, or weighted normals.

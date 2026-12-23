@@ -37,8 +37,9 @@ export function useStyleMaterials(style: RenderStyle, paint: string): StyleMater
       }
       case 'glass':
         return {
-          paint: new THREE.MeshPhysicalMaterial({ color: paint, transmission: 1, thickness: 0.6, roughness: 0.08, ior: 1.45, attenuationColor: new THREE.Color(paint), attenuationDistance: 4 }),
-          glass: new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, thickness: 0.2, roughness: 0.02, ior: 1.5 }),
+          // Whole car is see-through: tinted body, clear cabin, frosted wheels.
+          paint: new THREE.MeshPhysicalMaterial({ color: new THREE.Color(paint).lerp(new THREE.Color('#ffffff'), 0.65), transmission: 1, thickness: 0.25, roughness: 0.04, ior: 1.5, attenuationColor: new THREE.Color(paint), attenuationDistance: 1.5, specularIntensity: 1 }),
+          glass: new THREE.MeshPhysicalMaterial({ color: '#cfe3f0', transmission: 1, thickness: 0.1, roughness: 0.0, ior: 1.5 }),
           rim: new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, thickness: 0.3, roughness: 0.1 }),
           tire: new THREE.MeshPhysicalMaterial({ color: '#9aa3ad', transmission: 0.9, thickness: 0.4, roughness: 0.3 }),
         }
