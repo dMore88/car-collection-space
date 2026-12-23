@@ -1,6 +1,10 @@
-import { Stage } from '../shell/Stage'
+import { Creator } from './Creator'
+import { Garage } from './Garage'
+import { useApp } from './store'
 
-// Placeholder for the Main UI session (Clay → Shape → Dress → Style → Collect).
+// Main UI. Wireframe only: neutral grays until the base visual style is chosen.
+// Garage is home; "New car" opens the creator (Clay → Shape → Dress → Style → Collect).
 export function AppPage() {
-  return <Stage />
+  const view = useApp((s) => s.view)
+  return view === 'garage' ? <Garage /> : <Creator />
 }
