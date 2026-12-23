@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { LimitParam, LimitRange } from './measures'
-import { UNIT_M } from './measures'
+import type { LimitParam, LimitRange } from '../../core'
+import { UNIT_M } from '../../core'
 
 // Coupe stand-in parameters, all in real meters. Origin between the axles on
 // the ground, car facing +X. Rough coupe numbers until the 2D Lab presets land.

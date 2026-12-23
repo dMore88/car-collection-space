@@ -1,5 +1,5 @@
-import type { LimitsFile, LimitRange } from './measures'
-import { BOX_MAX_M, SCALE } from './measures'
+import type { LimitParam, LimitsFile, LimitRange } from '../../core'
+import { BOX_MAX_M, SCALE } from '../../core'
 import type { ParamKey, Params } from './params'
 import { PARAM_KEYS } from './params'
 
@@ -38,7 +38,7 @@ const LENGTH_KEYS: ParamKey[] = ['frontOverhang', 'wheelbase', 'rearOverhang']
  */
 export function buildLimits(limits: Record<ParamKey, LimitRange>): LimitsFile {
   const params = Object.fromEntries(PARAM_KEYS.map((k) => [k, { ...limits[k] }])) as Record<ParamKey, LimitRange>
-  const clamped = new Set<string>()
+  const clamped = new Set<LimitParam>()
 
   // Wheels can define the ends when overhangs are short.
   const rMax = params.wheelDiameter.max / 2
