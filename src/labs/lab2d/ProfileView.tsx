@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { PRESETS } from './archetypes'
-import { BOX_M, UNIT_M } from './measures'
+import { BOX_MAX_M, UNIT_M } from '../../core'
 import { normalize, toX, toY, type ArchetypeId, type Geometry, type Pt } from './model'
 import { REFERENCES } from './references'
 
@@ -101,9 +101,9 @@ export function ProfileView({ id, g, showGrid, showHardpoints, showAverage, refM
 
       {/* 8 cm box at 1:64 = 5.12 m of real length */}
       <g>
-        <rect x={0} y={VIEW.y + 0.2} width={BOX_M.length} height={-VIEW.y - 0.2} fill="none" stroke="#f97316" strokeWidth={0.008} strokeDasharray="0.05 0.04" />
-        <text x={BOX_M.length - 0.03} y={VIEW.y + 0.3} fontSize={0.08} fill="#f97316" textAnchor="end">
-          8 cm box @ 1:64 = {BOX_M.length.toFixed(2)} m
+        <rect x={0} y={VIEW.y + 0.2} width={BOX_MAX_M.length} height={-VIEW.y - 0.2} fill="none" stroke="#f97316" strokeWidth={0.008} strokeDasharray="0.05 0.04" />
+        <text x={BOX_MAX_M.length - 0.03} y={VIEW.y + 0.3} fontSize={0.08} fill="#f97316" textAnchor="end">
+          8 cm box @ 1:64 = {BOX_MAX_M.length.toFixed(2)} m
         </text>
       </g>
 

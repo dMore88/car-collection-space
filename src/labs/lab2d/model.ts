@@ -7,17 +7,14 @@
 // References are normalized into (u, v), averaged, stylized, then mapped back
 // to meters with any set of proportions.
 
-import { BOX_M } from './measures'
+import { BOX_MAX_M, type Hardpoints as CoreHardpoints, type Point } from '../../core'
 import { REFERENCES, type ArchetypeId, type RefCar } from './references'
 
 export type { ArchetypeId } from './references'
 
 // ── Types ────────────────────────────────────────────────────────────────
 
-export interface Pt {
-  x: number
-  y: number
-}
+export type Pt = Point
 type UV = { u: number; v: number }
 
 /** Proportions, real meters. The sliders. */
@@ -43,21 +40,12 @@ export interface Shape {
   rear: number // v at u = 3
 }
 
-/** Output for the 3D Lab: hardpoints in real meters, side view, x from front bumper, y from ground. */
-export interface Hardpoints {
-  frontBumper: Pt
-  hoodFront: Pt
-  cowl: Pt
-  roofStart: Pt
-  roofEnd: Pt
-  tailTop: Pt
-  rearBumper: Pt
-  beltline: number
-  groundClearance: number
-  frontAxleX: number
+/**
+ * Output for the 3D Lab: the core Hardpoints (real meters, side view, x from the
+ * front bumper, y from the ground) plus a few derived sizes the Lab uses.
+ */
+export interface Hardpoints extends CoreHardpoints {
   rearAxleX: number
-  wheelbase: number
-  wheelDiameter: number
   length: number
   width: number
   height: number
@@ -356,8 +344,8 @@ export function commonChecks(g: Geometry): Check[] {
     h.frontBumper.x < h.hoodFront.x && h.hoodFront.x < h.cowl.x && h.cowl.x < h.roofStart.x &&
     h.roofStart.x < h.roofEnd.x && h.roofEnd.x < h.tailTop.x && h.tailTop.x <= h.rearBumper.x
   return [
-    { kind: 'fit', label: `Length fits the box (≤ ${BOX_M.length.toFixed(2)} m)`, pass: h.length <= BOX_M.length + 1e-9, value: `${h.length.toFixed(2)} m` },
-    { kind: 'fit', label: `Width fits the box (≤ ${BOX_M.width.toFixed(2)} m)`, pass: h.width <= BOX_M.width + 1e-9, value: `${h.width.toFixed(2)} m` },
+    { kind: 'fit', label: `Length fits the box (≤ ${BOX_MAX_M.length.toFixed(2)} m)`, pass: h.length <= BOX_MAX_M.length + 1e-9, value: `${h.length.toFixed(2)} m` },
+    { kind: 'fit', label: `Width fits the box (≤ ${BOX_MAX_M.width.toFixed(2)} m)`, pass: h.width <= BOX_MAX_M.width + 1e-9, value: `${h.width.toFixed(2)} m` },
     { kind: 'signature', label: 'Hardpoints in order, front to rear', pass: ordered, value: ordered ? 'ok' : 'crossed' },
     { kind: 'wheel', label: 'Arch top below the beltline', pass: archTop < h.beltline - 0.03, value: `${cm(h.beltline - archTop)} margin` },
     { kind: 'wheel', label: 'Body reaches down past the wheel top', pass: p.rideHeight < p.wheelDiameter - 0.05, value: `${cm(p.wheelDiameter - p.rideHeight)} overlap` },

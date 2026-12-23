@@ -15,7 +15,7 @@ import {
   type ArchetypeId,
   type Params,
 } from './index'
-import { BOX_M, SCALE, UNIT_M, WHEEL_PRESETS_M, mToScaleCm, mToUnits, unitsToM } from './measures'
+import { BOX_CM, SCALE, UNIT_M, WHEEL_PRESETS_M, mToScaleCm, mToUnits, unitsToM } from '../../core'
 import { ProfileView, type RefMode } from './ProfileView'
 
 // 2D Shape Lab: each archetype's signature line on the wheel grid, with free
@@ -30,6 +30,12 @@ const SLIDERS: { key: keyof Params; label: string }[] = [
   { key: 'cabinHeight', label: 'Cabin height (beltline → roof)' },
   { key: 'width', label: 'Width' },
   { key: 'wheelDiameter', label: 'Wheel (whole, rim + tire)' },
+]
+
+// Rim presets from core, plus a large off-road wheel to test (named by whole-wheel size).
+const WHEEL_BUTTONS: [string, number][] = [
+  ...Object.entries(WHEEL_PRESETS_M).map(([inch, m]): [string, number] => [`${inch}"`, m]),
+  ['33" off-road', 0.84],
 ]
 
 const fmt = (m: number) => `${mToUnits(m).toFixed(2)} u · ${m.toFixed(2)} m · ${mToScaleCm(m).toFixed(2)} cm`
@@ -135,7 +141,7 @@ export function Lab2DPage() {
           ))}
         </div>
         <div className="flex flex-wrap gap-1">
-          {Object.entries(WHEEL_PRESETS_M).map(([name, m]) => (
+          {WHEEL_BUTTONS.map(([name, m]) => (
             <button key={name} type="button" onClick={() => set('wheelDiameter', m)} className="rounded bg-neutral-100 px-2 py-1 text-xs hover:bg-neutral-200">
               {name}
             </button>
@@ -191,7 +197,7 @@ export function Lab2DPage() {
               </tbody>
             </table>
             <p className="mt-2 text-xs text-neutral-500">
-              At 1:{SCALE}: {mToScaleCm(h.length).toFixed(1)} × {mToScaleCm(h.width).toFixed(1)} cm, box {(BOX_M.length * 100) / SCALE} × {(BOX_M.width * 100) / SCALE} cm.
+              At 1:{SCALE}: {mToScaleCm(h.length).toFixed(1)} × {mToScaleCm(h.width).toFixed(1)} cm, box {BOX_CM.length} × {BOX_CM.width} cm.
             </p>
           </div>
 

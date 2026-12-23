@@ -10,7 +10,9 @@
 // All values in real meters, side view, car facing left:
 //   x from the front bumper (0) to the rear bumper (L), y from the ground.
 
-export type ArchetypeId = 'coupe' | 'muscle' | 'suv'
+import type { ArchetypeId } from '../../core'
+
+export type { ArchetypeId }
 
 export interface RefCar {
   name: string
