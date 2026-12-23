@@ -1,8 +1,8 @@
 import { Line } from '@react-three/drei'
 import { Stage } from '../../shell/Stage'
 import { CoupeStandIn } from './CoupeStandIn'
-import { fitsBox } from './limits'
-import { BOX_REAL_M } from './measures'
+import { carFitsBox } from './limits'
+import { BOX_MAX_M } from './measures'
 import { Panel } from './Panel'
 import { useLab } from './params'
 import { useStyleMaterials } from './materials'
@@ -25,7 +25,7 @@ export function Lab3DPage() {
 function LabScene() {
   const { params, style, paint, showBox } = useLab()
   const materials = useStyleMaterials(style, paint)
-  const fits = fitsBox(params)
+  const fits = carFitsBox(params)
   return (
     <>
       <StyleScene style={style} />
@@ -37,8 +37,8 @@ function LabScene() {
 
 /** The 8 × 5 cm box at 1:64, drawn on the ground in real meters around the car. */
 function BoxFootprint({ cx, ok }: { cx: number; ok: boolean }) {
-  const x = BOX_REAL_M.length / 2
-  const z = BOX_REAL_M.width / 2
+  const x = BOX_MAX_M.length / 2
+  const z = BOX_MAX_M.width / 2
   return (
     <Line
       points={[

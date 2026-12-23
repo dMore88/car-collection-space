@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { ParamRange } from './measures'
-import { RIM_WHEEL_M } from './measures'
+import type { LimitParam, LimitRange } from './measures'
+import { UNIT_M } from './measures'
 
 // Coupe stand-in parameters, all in real meters. Origin between the axles on
 // the ground, car facing +X. Rough coupe numbers until the 2D Lab presets land.
@@ -15,7 +15,7 @@ export const PARAM_KEYS = [
   'roofHeight',
   'cowl',
   'roofLength',
-] as const
+] as const satisfies readonly LimitParam[]
 export type ParamKey = (typeof PARAM_KEYS)[number]
 export type Params = Record<ParamKey, number>
 
@@ -23,7 +23,7 @@ type ParamDef = { label: string; hint: string; lab: [number, number]; default: n
 
 // `lab` is the free slider range: wide on purpose, to find where the look breaks.
 export const PARAM_DEFS: Record<ParamKey, ParamDef> = {
-  wheelDiameter: { label: 'Wheel size', hint: 'whole wheel Ø', lab: [0.4, 1.1], default: RIM_WHEEL_M[15] },
+  wheelDiameter: { label: 'Wheel size', hint: 'whole wheel Ø', lab: [0.4, 1.1], default: UNIT_M },
   wheelbase: { label: 'Wheelbase', hint: 'axle to axle', lab: [1.2, 4.5], default: 2.6 },
   frontOverhang: { label: 'Front overhang', hint: 'front axle → nose', lab: [0.2, 2.0], default: 0.9 },
   rearOverhang: { label: 'Rear overhang', hint: 'rear axle → tail', lab: [0.2, 2.0], default: 0.95 },
@@ -41,14 +41,14 @@ export const defaultParams = (): Params =>
 const defaultLimits = () =>
   Object.fromEntries(
     PARAM_KEYS.map((k) => [k, { min: PARAM_DEFS[k].lab[0], max: PARAM_DEFS[k].lab[1], default: PARAM_DEFS[k].default }]),
-  ) as Record<ParamKey, ParamRange>
+  ) as Record<ParamKey, LimitRange>
 
 export const RENDER_STYLES = ['base', 'realistic', 'clay', 'glass'] as const
 export type RenderStyle = (typeof RENDER_STYLES)[number]
 
 type LabState = {
   params: Params
-  limits: Record<ParamKey, ParamRange>
+  limits: Record<ParamKey, LimitRange>
   style: RenderStyle
   paint: string
   showBox: boolean

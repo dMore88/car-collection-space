@@ -1,26 +1,50 @@
-// TEMPORARY mirror of the shared measures requested for src/core/.
-// Swap these imports to src/core once the coordinator lands them.
+// TEMPORARY mirror of src/core (coordinator's draft, same names).
+// Delete this file and import from src/core once that PR merges.
 
 export const SCALE = 64
 /** One wheel unit: whole 15" wheel with tire, real meters. */
-export const WHEEL_UNIT_M = 0.63
-/** Box limit at 1:64, in meters. */
-export const BOX_SCALE_M = { length: 0.08, width: 0.05 } as const
-/** Box limit in real meters (box × scale). */
-export const BOX_REAL_M = { length: BOX_SCALE_M.length * SCALE, width: BOX_SCALE_M.width * SCALE } as const
-/** Whole wheel diameter by rim size, real meters. */
-export const RIM_WHEEL_M = { 13: 0.57, 15: 0.63, 16: 0.65, 20: 0.74 } as const
+export const UNIT_M = 0.63
+/** Box limit at 1:64, cm. */
+export const BOX_CM = { length: 8, width: 5 } as const
+/** Box limit in real meters. */
+export const BOX_MAX_M = { length: scaleCmToM(BOX_CM.length), width: scaleCmToM(BOX_CM.width) } as const
+/** Whole wheel diameter by rim size, real meters. 15" is UNIT_M. */
+export const WHEEL_PRESETS_M = { 13: 0.57, 16: 0.65, 20: 0.74 } as const
 
-export const toScaleCm = (m: number) => (m / SCALE) * 100
-export const toUnits = (m: number) => m / WHEEL_UNIT_M
+export function mToUnits(m: number) {
+  return m / UNIT_M
+}
+export function unitsToM(u: number) {
+  return u * UNIT_M
+}
+export function mToScaleCm(m: number) {
+  return (m / SCALE) * 100
+}
+export function scaleCmToM(cm: number) {
+  return (cm / 100) * SCALE
+}
+export function fitsBox(lengthM: number, widthM: number) {
+  return lengthM <= BOX_MAX_M.length && widthM <= BOX_MAX_M.width
+}
 
-export type Archetype = 'coupe' | 'muscle' | 'suv'
-export type ParamRange = { min: number; max: number; default: number }
+export type ArchetypeId = 'coupe' | 'muscle' | 'suv'
+export type LimitParam =
+  | 'wheelbase'
+  | 'frontOverhang'
+  | 'rearOverhang'
+  | 'width'
+  | 'rideHeight'
+  | 'beltHeight'
+  | 'roofHeight'
+  | 'cowl'
+  | 'roofLength'
+  | 'wheelDiameter'
+export type LimitRange = { min: number; max: number; default: number }
 export type LimitsFile = {
   schema: 1
-  archetype: Archetype
+  archetype: ArchetypeId
   scale: typeof SCALE
   box: { lengthM: number; widthM: number }
-  params: Record<string, ParamRange>
+  params: Record<LimitParam, LimitRange>
   clamped: string[]
 }

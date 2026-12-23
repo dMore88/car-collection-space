@@ -1,18 +1,20 @@
 import { useState } from 'react'
-import { buildLimits, fitsBox, overallSize, warnings } from './limits'
-import { BOX_REAL_M, RIM_WHEEL_M, toScaleCm, toUnits } from './measures'
+import { buildLimits, carFitsBox, overallSize, warnings } from './limits'
+import { BOX_MAX_M, mToScaleCm, mToUnits, UNIT_M, WHEEL_PRESETS_M } from './measures'
 import type { ParamKey } from './params'
 import { PARAM_DEFS, PARAM_KEYS, RENDER_STYLES, useLab } from './params'
 import { STYLE_LABELS } from './materials'
 
+// Lab rims: the 3 presets plus 15" (= UNIT_M) for reference.
+const RIMS = { ...WHEEL_PRESETS_M, 15: UNIT_M }
 const m2 = (v: number) => v.toFixed(2)
-const cm1 = (v: number) => toScaleCm(v).toFixed(1)
+const cm1 = (v: number) => mToScaleCm(v).toFixed(1)
 
 export function Panel() {
   const { params, limits, style, paint, showBox, set, captureLimit, setStyle, setPaint, toggleBox, reset } = useLab()
   const [json, setJson] = useState<string | null>(null)
   const size = overallSize(params)
-  const fits = fitsBox(params)
+  const fits = carFitsBox(params)
   const warns = warnings(params)
 
   const exportLimits = () => {
@@ -61,15 +63,15 @@ export function Panel() {
           <tbody>
             {(
               [
-                ['Length', size.length, fits.length ? null : BOX_REAL_M.length],
-                ['Width', size.width, fits.width ? null : BOX_REAL_M.width],
+                ['Length', size.length, fits.length ? null : BOX_MAX_M.length],
+                ['Width', size.width, fits.width ? null : BOX_MAX_M.width],
                 ['Height', size.height, null],
               ] as const
             ).map(([label, v, over]) => (
               <tr key={label} className={over ? 'text-red-600' : ''}>
                 <td>{label}</td>
                 <td className="text-right">{m2(v)}</td>
-                <td className="text-right">{toUnits(v).toFixed(1)}</td>
+                <td className="text-right">{mToUnits(v).toFixed(1)}</td>
                 <td className="text-right">{cm1(v)}</td>
               </tr>
             ))}
@@ -93,7 +95,7 @@ export function Panel() {
       <section>
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Rim preset</h2>
         <div className="grid grid-cols-4 gap-1">
-          {Object.entries(RIM_WHEEL_M).map(([rim, d]) => (
+          {Object.entries(RIMS).map(([rim, d]) => (
             <button
               key={rim}
               onClick={() => set('wheelDiameter', d)}
@@ -154,7 +156,7 @@ function Slider({
           {def.label} <span className="text-xs text-neutral-400">{def.hint}</span>
         </span>
         <span className="tabular-nums">
-          {m2(value)} m <span className="text-xs text-neutral-400">{toUnits(value).toFixed(2)} u</span>
+          {m2(value)} m <span className="text-xs text-neutral-400">{mToUnits(value).toFixed(2)} u</span>
         </span>
       </div>
       <div className="relative">

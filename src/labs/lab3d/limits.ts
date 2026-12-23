@@ -1,5 +1,5 @@
-import type { LimitsFile, ParamRange } from './measures'
-import { BOX_REAL_M, SCALE } from './measures'
+import type { LimitsFile, LimitRange } from './measures'
+import { BOX_MAX_M, SCALE } from './measures'
 import type { ParamKey, Params } from './params'
 import { PARAM_KEYS } from './params'
 
@@ -10,9 +10,9 @@ export function overallSize(p: Params) {
   return { length, width: p.width, height: p.roofHeight }
 }
 
-export function fitsBox(p: Params) {
+export function carFitsBox(p: Params) {
   const s = overallSize(p)
-  return { length: s.length <= BOX_REAL_M.length, width: s.width <= BOX_REAL_M.width }
+  return { length: s.length <= BOX_MAX_M.length, width: s.width <= BOX_MAX_M.width }
 }
 
 /** Things that break the stand-in, shown in the panel. Not limits: the Lab is free. */
@@ -36,8 +36,8 @@ const LENGTH_KEYS: ParamKey[] = ['frontOverhang', 'wheelbase', 'rearOverhang']
  * fits the 8 × 5 cm box at 1:64. Length parts give up range in proportion to
  * how much range they have above their minimum.
  */
-export function buildLimits(limits: Record<ParamKey, ParamRange>): LimitsFile {
-  const params = Object.fromEntries(PARAM_KEYS.map((k) => [k, { ...limits[k] }])) as Record<ParamKey, ParamRange>
+export function buildLimits(limits: Record<ParamKey, LimitRange>): LimitsFile {
+  const params = Object.fromEntries(PARAM_KEYS.map((k) => [k, { ...limits[k] }])) as Record<ParamKey, LimitRange>
   const clamped = new Set<string>()
 
   // Wheels can define the ends when overhangs are short.
@@ -45,7 +45,7 @@ export function buildLimits(limits: Record<ParamKey, ParamRange>): LimitsFile {
   const end = (k: ParamKey, edge: 'min' | 'max') => (k === 'wheelbase' ? params[k][edge] : Math.max(params[k][edge], rMax))
 
   const sumMax = LENGTH_KEYS.reduce((a, k) => a + end(k, 'max'), 0)
-  let excess = sumMax - BOX_REAL_M.length
+  let excess = sumMax - BOX_MAX_M.length
   if (excess > 1e-6) {
     const slack = LENGTH_KEYS.map((k) => Math.max(0, params[k].max - params[k].min))
     const totalSlack = slack.reduce((a, b) => a + b, 0)
@@ -57,10 +57,10 @@ export function buildLimits(limits: Record<ParamKey, ParamRange>): LimitsFile {
         clamped.add(k)
       }
     })
-    excess = LENGTH_KEYS.reduce((a, k) => a + end(k, 'max'), 0) - BOX_REAL_M.length
+    excess = LENGTH_KEYS.reduce((a, k) => a + end(k, 'max'), 0) - BOX_MAX_M.length
     // Mins alone don't fit: scale everything down to the box.
     if (excess > 1e-6) {
-      const f = BOX_REAL_M.length / LENGTH_KEYS.reduce((a, k) => a + end(k, 'max'), 0)
+      const f = BOX_MAX_M.length / LENGTH_KEYS.reduce((a, k) => a + end(k, 'max'), 0)
       LENGTH_KEYS.forEach((k) => {
         params[k].min *= f
         params[k].max *= f
@@ -69,8 +69,8 @@ export function buildLimits(limits: Record<ParamKey, ParamRange>): LimitsFile {
     }
   }
 
-  if (params.width.max > BOX_REAL_M.width) {
-    params.width.max = BOX_REAL_M.width
+  if (params.width.max > BOX_MAX_M.width) {
+    params.width.max = BOX_MAX_M.width
     params.width.min = Math.min(params.width.min, params.width.max)
     clamped.add('width')
   }
@@ -87,7 +87,7 @@ export function buildLimits(limits: Record<ParamKey, ParamRange>): LimitsFile {
     schema: 1,
     archetype: 'coupe',
     scale: SCALE,
-    box: { lengthM: BOX_REAL_M.length, widthM: BOX_REAL_M.width },
+    box: { lengthM: BOX_MAX_M.length, widthM: BOX_MAX_M.width },
     params,
     clamped: [...clamped],
   }
