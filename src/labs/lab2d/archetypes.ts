@@ -13,10 +13,12 @@ import {
   type ArchetypeDef,
   type ArchetypeId,
   type Geometry,
+  toCoreHardpoints,
   type Hardpoints,
   type Params,
   type Shape,
 } from './model'
+import { type ArchetypePreset } from './coreShim'
 import { REFERENCES } from './references'
 
 const C = true // corner
@@ -169,8 +171,15 @@ export function runChecks(id: ArchetypeId, g: Geometry) {
 
 /** For the 3D Lab: an archetype's hardpoints in real meters, for any proportions. */
 export function hardpoints(id: ArchetypeId, params: Params = PRESETS[id].params): Hardpoints {
-  return geometry(id, params).hardpoints
+  return toCoreHardpoints(geometry(id, params).hardpoints)
 }
+
+/** The archetype presets for the 3D Lab, in the core shape (real meters). */
+export const ARCHETYPE_PRESETS: ArchetypePreset[] = ARCHETYPE_IDS.map((id) => ({
+  id,
+  hardpoints: hardpoints(id),
+  width: PRESETS[id].params.width,
+}))
 
 // ── Sweep: does the line hold across every slider? ───────────────────────
 

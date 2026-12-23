@@ -40,11 +40,14 @@ export interface Shape {
   rear: number // v at u = 3
 }
 
+export type Hardpoints = CoreHardpoints
+
 /**
- * Output for the 3D Lab: the core Hardpoints (real meters, side view, x from the
- * front bumper, y from the ground) plus a few derived sizes the Lab uses.
+ * Lab-internal: core Hardpoints plus derived sizes the Lab reads often. Never
+ * exported as preset data (core derives these with rearAxleX/bodyLength/bodyHeight).
+ * height = top of the drawn curve, which can sit a hair above the roof hardpoints.
  */
-export interface Hardpoints extends CoreHardpoints {
+export interface LabHardpoints extends CoreHardpoints {
   rearAxleX: number
   length: number
   width: number
@@ -200,7 +203,7 @@ export interface Bezier {
 export interface Geometry {
   params: Params
   shape: Shape
-  hardpoints: Hardpoints
+  hardpoints: LabHardpoints
   /** Upper outline as cubic segments, front bottom → rear bottom. */
   outline: Bezier[]
   /** Dense samples of the upper outline. */
@@ -306,7 +309,7 @@ export function build(def: ArchetypeDef, shape: Shape, params: Params): Geometry
   } else beltLine.push({ x: rearX, y: belt })
 
   const height = Math.max(...samples.map((s) => s.y))
-  const hardpoints: Hardpoints = {
+  const hardpoints: LabHardpoints = {
     frontBumper: { x: 0, y: toY(shape.nose, p) },
     hoodFront: toPt(shape.hood, p),
     cowl: toPt(shape.cowl, p),
@@ -373,3 +376,9 @@ function sweepViolation(samples: Pt[], roofEnd: Pt, tail: Pt) {
 }
 
 export { deg, pct, cm, sweepViolation, lengthOf, roofOf, beltOf }
+
+/** Strip the Lab-only fields: the core Hardpoints the 3D Lab gets. */
+export function toCoreHardpoints(h: LabHardpoints): Hardpoints {
+  const { frontBumper, hoodFront, cowl, roofStart, roofEnd, tailTop, rearBumper, beltline, groundClearance, frontAxleX, wheelbase, wheelDiameter } = h
+  return { frontBumper, hoodFront, cowl, roofStart, roofEnd, tailTop, rearBumper, beltline, groundClearance, frontAxleX, wheelbase, wheelDiameter }
+}
