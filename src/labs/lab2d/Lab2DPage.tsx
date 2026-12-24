@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BOX_MAX_M, SCALE, mToScaleCm, mToUnits, unitsToM } from '../../core'
 import { DEFAULT_LIMITS, exportLimits, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
+import { PLAN_KEYS, type PlanKey } from './car'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
   COUPE_UNITS,
@@ -19,6 +20,7 @@ import {
 } from './coupe'
 import { formatUnits } from './format'
 import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from './index'
+import { DEFAULT_TOP, type Top } from './plan'
 
 // 2D Shape Lab: one base drawing per archetype. Sliders stretch it in wheel
 // steps, line controls bend it, and any broken rule turns its part red.
@@ -50,6 +52,13 @@ const LINE_CONTROLS: { key: LineKey; label: string; ends: [string, string] }[] =
   { key: 'corners', label: 'Corners', ends: ['sharp', 'rounded'] },
 ]
 
+const ANCHOR_LABEL: Record<PlanKey, string> = { front: 'Front', middle: 'Middle', rear: 'Rear' }
+const ANCHOR_CONTROLS = [
+  { part: 'Z', label: 'In / out', ends: ['narrow', 'wide'] },
+  { part: 'X', label: 'Forward / back', ends: ['forward', 'back'] },
+  { part: 'Round', label: 'Round', ends: ['sharp', 'soft'] },
+] as const
+
 const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
 const UNIQUE = uniqueness(ARCHETYPES.coupe, PRESETS.coupe.shape, PRESETS.coupe.params)
 
@@ -58,13 +67,13 @@ const roundDeep = (o: unknown): unknown =>
   typeof o === 'number' ? round(o) : Array.isArray(o) ? o.map(roundDeep) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, roundDeep(v)])) : o
 
 // Corners never affect a rule, so checks skip the rounding work.
-const checksFor = (units: Units, lines: Lines) => coupeChecks(buildCoupe(paramsFromUnits(units), { ...lines, corners: DEFAULT_LINES.corners }), BOX_MAX_M)
+const checksFor = (units: Units, lines: Lines, top: Top) => coupeChecks(buildCoupe(paramsFromUnits(units), { ...lines, corners: DEFAULT_LINES.corners }, top), BOX_MAX_M)
 
 interface StepperProps {
   id: ControlKey
   label: string
   /** Names for the two ends of the slider. */
-  ends?: [string, string]
+  ends?: readonly [string, string]
   value: number
   format: (v: number) => string
   /** The rules at a given value of this control. */
@@ -160,6 +169,9 @@ const heading = 'text-xs font-semibold text-neutral-900'
 export function Lab2DPage() {
   const [units, setUnits] = useState<Units>(COUPE_UNITS)
   const [lines, setLines] = useState<Lines>(DEFAULT_LINES)
+  const [top, setTop] = useState<Top>(DEFAULT_TOP)
+  const [anchor, setAnchor] = useState<PlanKey>('front')
+  const anchorPanel = useRef<HTMLElement>(null)
   const [show, setShow] = useState<Layers>({ base: true, measures: true, hardpoints: true, grid: true })
   const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -178,7 +190,7 @@ export function Lab2DPage() {
     onActive: () => setActive(key),
   })
 
-  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines), [units, lines])
+  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top), [units, lines, top])
   const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
   const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
   const failed = checks.filter((c) => !c.pass).length
@@ -239,7 +251,7 @@ export function Lab2DPage() {
               label={s.label}
               value={units[s.key]}
               format={formatUnits}
-              checksAt={(v) => checksFor(s.key === 'wheelDiameter' ? settle({ ...units, [s.key]: v }) : { ...units, [s.key]: v }, lines)}
+              checksAt={(v) => checksFor(s.key === 'wheelDiameter' ? settle({ ...units, [s.key]: v }) : { ...units, [s.key]: v }, lines, top)}
               onChange={(v) => setUnits((u) => settle({ ...u, [s.key]: v }))}
             />
           ))}
@@ -256,11 +268,45 @@ export function Lab2DPage() {
               label={label}
               value={lines[key]}
               format={String}
-              checksAt={(v) => checksFor(units, { ...lines, [key]: v })}
+              checksAt={(v) => checksFor(units, { ...lines, [key]: v }, top)}
               ends={ends}
               onChange={(v) => setLines((l) => ({ ...l, [key]: v }))}
             />
           ))}
+        </section>
+
+        <section ref={anchorPanel} className="space-y-3">
+          <h2 className={heading}>
+            Top view <span className="font-normal text-neutral-500">pick an anchor here or on the drawing</span>
+          </h2>
+          <div className="flex gap-1">
+            {PLAN_KEYS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={k === anchor}
+                onClick={() => setAnchor(k)}
+                className={`flex-1 rounded px-2 py-1 text-xs font-medium ${k === anchor ? 'bg-blue-600 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}`}
+              >
+                {ANCHOR_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          {ANCHOR_CONTROLS.map(({ part, label, ends }) => {
+            const key = `${anchor}${part}` as const
+            return (
+              <Stepper
+                key={key}
+                {...shared(key)}
+                label={label}
+                ends={ends}
+                value={top[key]}
+                format={String}
+                checksAt={(v) => checksFor(units, lines, { ...top, [key]: v })}
+                onChange={(v) => setTop((t) => ({ ...t, [key]: v }))}
+              />
+            )
+          })}
         </section>
 
         <button
@@ -268,6 +314,7 @@ export function Lab2DPage() {
           onClick={() => {
             setUnits(COUPE_UNITS)
             setLines(DEFAULT_LINES)
+            setTop(DEFAULT_TOP)
           }}
           className="rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50"
         >
@@ -279,7 +326,13 @@ export function Lab2DPage() {
       </aside>
 
       <section className="min-h-0 overflow-y-auto bg-white">
-        <CoupeDrawing g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} />
+        <CoupeDrawing
+          g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} top={top} anchor={anchor}
+          onAnchor={(k) => {
+            setAnchor(k)
+            anchorPanel.current?.scrollIntoView({ block: 'nearest' })
+          }}
+        />
 
         <div className="border-t border-neutral-200 p-4">
           <h2 className={`${heading} mb-3`} aria-live="polite">

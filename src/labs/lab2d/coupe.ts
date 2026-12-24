@@ -12,6 +12,7 @@
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
 import { POINT_KEYS, type Car, type CarPoint, type PointKey } from './car'
 import type { Bezier, Check, Geometry, LabHardpoints, Params, Shape } from './model'
+import { DEFAULT_TOP, cabinRoom, coupePlan, coupeTopView, tireCover, type Top, type TopView } from './plan'
 
 /** The coupe adds its own cabin width to the shared proportions. */
 export interface CoupeParams extends Params {
@@ -342,7 +343,7 @@ function rawParts(car: Car, bent: ReturnType<typeof bentLines>): OutlinePart[] {
 // ── Sliders ↔ car ────────────────────────────────────────────────────────
 
 /** Puts the car's points where the sliders and line controls say. */
-export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES): Car {
+export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP): Car {
   const w = warp(p)
   const { nose, hood, windshield, roof, tail, cut, corners } = lines
   const drawn = Object.fromEntries(Object.entries(DRAWN).map(([k, [x, y]]) => [k, { x: w.x(x), y: w.y(y) }])) as Record<DrawnKey, Point>
@@ -367,6 +368,7 @@ export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES): Car {
       bodyWidth: p.width,
       cabinWidth: p.cabinWidth,
     },
+    plan: coupePlan(p, top),
   }
 }
 
@@ -552,6 +554,8 @@ export interface CoupeGeometry extends Geometry {
   lines: Lines
   /** The drawn outline, split by part, corners rounded. */
   parts: OutlinePart[]
+  /** The car from above. */
+  top: TopView
 }
 
 /** The base drawing as normalized hardpoints, to compare it with real cars. */
@@ -596,8 +600,8 @@ function sideWindow(raw: OutlinePart[], w: Warp): { window: Point[]; pillarTop: 
 }
 
 /** Muscle and SUV have no cabin width; a coupe without one keeps the drawing's ratio. */
-export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES): CoupeGeometry =>
-  drawCoupe(coupeCar({ ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }, lines))
+export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP): CoupeGeometry =>
+  drawCoupe(coupeCar({ ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }, lines, top))
 
 /** Everything the page draws, read from the car alone. */
 export function drawCoupe(car: Car): CoupeGeometry {
@@ -639,6 +643,7 @@ export function drawCoupe(car: Car): CoupeGeometry {
     arch: { gap: ARCH_GAP },
     lines: coupeLines(car, bent),
     parts,
+    top: coupeTopView(car),
   }
 }
 
@@ -653,10 +658,11 @@ export const COUPE_RULES = {
   fender: 0.03, // body above the wheel arch
   wheelAboveSill: 0.05,
   doorGap: 2 * UNIT_M, // between the two tires
+  ledge: 0.02, // body beside the cabin, seen from above
 } as const
 
 /** Parts of the drawing a failed check turns red. */
-export type Mark = LinePart | 'arches' | 'sill' | 'wheels' | 'length' | 'width' | 'cabin' | 'cabinWidth'
+export type Mark = LinePart | 'arches' | 'sill' | 'wheels' | 'length' | 'width' | 'cabin' | 'cabinWidth' | 'doors'
 
 export interface CoupeCheck extends Check {
   /** What the rule protects, in plain words. */
@@ -676,6 +682,8 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
   const h = g.hardpoints
   const p = g.params
   const drop = h.roofEnd.y - h.tailTop.y
+  const tireSkin = tireCover(g.car, g.top.body)
+  const ledge = cabinRoom(g.top)
   const run = h.tailTop.x - h.roofEnd.x
   const slope = (Math.atan2(drop, run) * 180) / Math.PI
 
@@ -724,6 +732,11 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
       pass: p.width - p.cabinWidth >= COUPE_RULES.shoulders - 1e-9, value: `${((p.width - p.cabinWidth) / 2 / UNIT_M).toFixed(2)} wheels`,
     },
     {
+      kind: 'signature', label: 'Doors wider than the cabin', marks: ['doors'],
+      why: 'Seen from above, the cabin stays inside the body, with 2 cm to spare.',
+      pass: ledge >= COUPE_RULES.ledge, value: `${(ledge * 100).toFixed(0)} cm`,
+    },
+    {
       kind: 'wheel', label: 'Body covers the wheels', marks: ['arches'],
       why: 'The wheel arches need at least 3 cm of body above them, or they cut through the hood.',
       pass: fender >= COUPE_RULES.fender, value: `${Math.round(fender * 100)} cm`,
@@ -742,6 +755,11 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
       kind: 'wheel', label: 'Room for a door between the wheels', marks: ['wheels'],
       why: 'At least 2 wheels of space between the front and rear tire.',
       pass: gapWheels >= COUPE_RULES.doorGap - 1e-9, value: wheelsOf(gapWheels),
+    },
+    {
+      kind: 'wheel', label: 'Body covers the tires from above', marks: ['wheels', 'doors'],
+      why: 'Seen from above, no tire sticks out of the body.',
+      pass: tireSkin >= 0, value: `${(tireSkin * 100).toFixed(1)} cm`,
     },
     {
       kind: 'fit', label: `Length fits the display box (${wheelsOf(box.length)})`, marks: ['length', 'nose', 'tail'],

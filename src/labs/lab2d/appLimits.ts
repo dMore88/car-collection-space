@@ -4,10 +4,12 @@
 
 import { unitsToM } from '../../core'
 import { LAB_LIMITS_UNITS } from './archetypes'
+import { PLAN_KEYS } from './car'
 import { COUPE_RANGE, LINE_MAX, type CoupeParams, type LineKey } from './coupe'
+import type { TopKey } from './plan'
 
 export type Limit = readonly [min: number, max: number]
-export type ControlKey = keyof CoupeParams | LineKey
+export type ControlKey = keyof CoupeParams | LineKey | TopKey
 export type AppLimits = Record<ControlKey, Limit>
 
 const ALL: Limit = [0, LINE_MAX]
@@ -23,9 +25,19 @@ export const DEFAULT_LIMITS: AppLimits = {
   tail: ALL,
   cut: ALL,
   corners: ALL,
+  frontZ: ALL,
+  frontX: ALL,
+  frontRound: ALL,
+  middleZ: ALL,
+  middleX: ALL,
+  middleRound: ALL,
+  rearZ: ALL,
+  rearX: ALL,
+  rearRound: ALL,
 }
 
 export const isSize = (k: ControlKey): k is keyof CoupeParams => k in COUPE_RANGE
+export const isTop = (k: ControlKey): k is TopKey => /^(front|middle|rear)(Z|X|Round)$/.test(k)
 export const rangeOf = (k: ControlKey) => (isSize(k) ? COUPE_RANGE[k] : { min: 0, max: LINE_MAX, step: 1 })
 
 /** Keeps only well-formed limits inside the control's range; anything else falls back. */
@@ -59,11 +71,12 @@ export function saveLimits(l: AppLimits) {
   }
 }
 
-/** For the 3D Lab: sizes in meters, lines from 0 to 10. */
+/** For the 3D Lab: sizes in meters, lines and top view anchors in slider steps from 0 to 10 (`coupePlan` turns those into meters). */
 export function exportLimits(l: AppLimits) {
   const entries = Object.entries(l) as [ControlKey, Limit][]
   return {
     sizesM: Object.fromEntries(entries.filter(([k]) => isSize(k)).map(([k, v]) => [k, v.map(unitsToM)])),
-    lines: Object.fromEntries(entries.filter(([k]) => !isSize(k))),
+    lines: Object.fromEntries(entries.filter(([k]) => !isSize(k) && !isTop(k))),
+    plan: Object.fromEntries(PLAN_KEYS.map((k) => [k, { z: l[`${k}Z`], x: l[`${k}X`], round: l[`${k}Round`] }])),
   }
 }

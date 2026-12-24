@@ -1,27 +1,40 @@
 import { useId, type ReactNode } from 'react'
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
-import { isSize, type AppLimits, type ControlKey } from './appLimits'
+import { isSize, isTop, type AppLimits, type ControlKey } from './appLimits'
+import { PLAN_KEYS, type PlanKey } from './car'
 import { COUPE_UNITS, buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { formatUnits } from './format'
+import { coupePlan, coupeTopView, tires, type Top, type TopPoint } from './plan'
 import { endPath, mapPath, pt, sidePath } from './views'
 
-// Technical drawing of the coupe: side, front and rear at one scale, on a wheel
+// Technical drawing of the coupe: side, top, front and rear at one scale, on a wheel
 // grid that never moves. The front axle is pinned to the grid, so the car grows
 // around it. Real meters; screen y = −y, ground at 0.
 
 const U = UNIT_M
-// The default car sits in the middle; the width leaves room for the longest one.
+// The default car sits in the middle; the top view sits right
+// under the side view, with the front view on its left and the rear view on its right.
 const CENTER = ((COUPE_UNITS.wheelbase + COUPE_UNITS.rearOverhang - COUPE_UNITS.frontOverhang) / 2) * U
-const VIEW = { x: CENTER - 7.05 * U, y: -3.1 * U, w: 14.1 * U, h: 7.9 * U }
+const VIEW = { x: CENTER - 8.5 * U, y: -3.1 * U, w: 17 * U, h: 8 * U }
 const LOWER_GROUND = 4 * U // the front and rear views stand on a grid line too
-const FRONT_X = CENTER - 2.5 * U
-const REAR_X = CENTER + 2.5 * U
+const TOP_Y = 2.65 * U // center line of the top view
+
+/** The front and rear views stay put, unless a long car needs their place. */
+function endsAt({ frontOverhang, wheelbase, rearOverhang, width }: CoupeGeometry['params']) {
+  const room = width / 2 + 0.3 * U
+  const edge = VIEW.w / 2 - width / 2 - 0.05 * U
+  return {
+    front: Math.max(CENTER - edge, Math.min(CENTER - 5.8 * U, -frontOverhang - room)),
+    rear: Math.min(CENTER + edge, Math.max(CENTER + 5.8 * U, wheelbase + rearOverhang + room)),
+  }
+}
+type Ends = ReturnType<typeof endsAt>
 
 const INK = '#171717'
 const RED = '#dc2626'
 const BLUE = '#2563eb'
-const FONT = 0.115 * U
+const FONT = 0.135 * U
 
 const n = (v: number) => v.toFixed(4)
 
@@ -147,16 +160,117 @@ function EndView({ g, marks, ink, ghost, art }: CarProps & { art: EndArt }) {
   )
 }
 
-function Views(car: CarProps) {
+const topLine = (pts: TopPoint[]) => `M ${pts.map((p) => `${n(p.x)},${n(-p.z)}`).join(' L ')}`
+
+function TopHalf({ g, marks, ink, ghost }: CarProps) {
+  const { bold, fine } = weights(ghost)
+  const clip = useId()
+  const w = warp(g.params)
+  const { body, cabin, roof, windshield, rearWindow } = g.top
+  const { tailTop, cowl } = g.hardpoints
+  const { front, rear } = g.car.plan ?? coupePlan(g.params)
+  const doors = marks.has('doors')
+  const glass = doors || marks.has('cabin') || marks.has('cabinWidth') ? RED : ink
+  const outline = topLine(body)
+  const last = (pts: TopPoint[]) => pts[pts.length - 1]
+  const edge = (a: TopPoint[], b: TopPoint[]) => topLine([last(a), last(b)])
+  // Same mirror as in the front view: same reach, same place on the door.
+  const foot = w.z(MIRROR_FOOT, SHEET_CABIN_Y)
+  const mx = w.x(198)
+  const mirror: [number, number][] = [[-0.025, -0.01], [-0.025, 0.07], [-0.065, 0.09], [-0.07, 0.25], [-0.01, 0.277], [0.07, 0.245], [0.07, 0.09], [0.025, 0.07], [0.025, -0.01]]
+  const corner = last(windshield.base)
+  const crease = `M ${n(corner.x)},${n(-corner.z)} C ${n(cowl.x * 0.72)},${n(-corner.z * 0.97)} ${n(cowl.x * 0.4)},${n(-front.z * 0.8)} ${n(cowl.x * 0.12)},${n(-front.z * 0.75)}`
+  const lip = `M ${n(tailTop.x)},0 C ${n(tailTop.x)},${n(-rear.z * 0.25)} ${n(tailTop.x - 0.015)},${n(-rear.z * 0.45)} ${n(tailTop.x - 0.06)},${n(-rear.z * 0.62)}`
+  return (
+    <>
+      {ghost && <path d={outline} {...GHOST_FILL} />}
+      {!ghost &&
+        tires(g.car).map(({ x0, x1, inner, outer }) => (
+          <path key={x0} d={`M ${n(x0)},${n(-inner)} L ${n(x1)},${n(-inner)} L ${n(x1)},${n(-outer)} L ${n(x0)},${n(-outer)} Z`} stroke={marks.has('wheels') ? RED : '#8a8a8a'} strokeWidth={0.007} strokeDasharray="0.035 0.025" />
+        ))}
+      <path data-top="body" d={outline} strokeWidth={bold} stroke={doors || marks.has('width') ? RED : ink} />
+      <clipPath id={clip}>
+        <path d={`${outline} Z`} />
+      </clipPath>
+      <g clipPath={`url(#${clip})`} stroke={ink}>
+        <path d={crease} />
+        <path d={lip} />
+      </g>
+      <path d={`${topLine(mirror.map(([x, z]) => ({ x: mx + x, z: foot + z })))} Z`} stroke={ink} fill={ghost ? 'none' : '#ffffff'} />
+      <path data-top="cabin" d={topLine(cabin)} strokeWidth={bold} stroke={glass} />
+      <path data-top="roof" d={topLine(roof)} stroke={glass} />
+      <path d={`${edge(windshield.base, windshield.top)} ${edge(rearWindow.base, rearWindow.top)}`} stroke={glass} strokeWidth={fine} />
+    </>
+  )
+}
+
+function TopSides(car: CarProps) {
+  const { fine, strokeOpacity } = weights(car.ghost)
+  return (
+    <g fill="none" strokeWidth={fine} strokeLinejoin="round" strokeLinecap="round" strokeOpacity={strokeOpacity}>
+      <TopHalf {...car} />
+      <g transform="scale(1 -1)">
+        <TopHalf {...car} />
+      </g>
+    </g>
+  )
+}
+
+const ANCHOR_NAME: Record<PlanKey, string> = { front: 'Front', middle: 'Middle', rear: 'Rear' }
+
+/** The three points that shape the top view. Click one to get its sliders. */
+function Anchors({ g, anchor, onAnchor }: { g: CoupeGeometry; anchor: PlanKey; onAnchor: (k: PlanKey) => void }) {
+  const plan = g.car.plan ?? coupePlan(g.params)
+  return (
+    <g>
+      {PLAN_KEYS.map((k) => {
+        const { x, z } = plan[k]
+        const on = k === anchor
+        return (
+          <g
+            key={k}
+            role="button"
+            tabIndex={0}
+            aria-label={`${ANCHOR_NAME[k]} anchor`}
+            aria-pressed={on}
+            className="group cursor-pointer outline-none"
+            onClick={() => onAnchor(k)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              onAnchor(k)
+            }}
+          >
+            {[-z, z].map((y) => (
+              <g key={y}>
+                <circle cx={x} cy={y} r={0.13} fill="transparent" />
+                <circle cx={x} cy={y} r={0.075} fill="none" stroke={BLUE} strokeWidth={0.012} className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
+                <circle cx={x} cy={y} r={0.042} fill={on ? BLUE : '#ffffff'} stroke={BLUE} strokeWidth={0.014} />
+              </g>
+            ))}
+            <Label x={x + (k === 'front' ? -0.1 : k === 'rear' ? 0.1 : 0)} y={k === 'middle' ? -g.params.width / 2 - 0.04 : -z - 0.06} anchor={k === 'front' ? 'end' : k === 'rear' ? 'start' : 'middle'} fill={BLUE}>
+              {ANCHOR_NAME[k]}
+            </Label>
+          </g>
+        )
+      })}
+    </g>
+  )
+}
+
+function Views({ ends, ...car }: CarProps & { ends: Ends }) {
   return (
     <>
       <g transform={`translate(${-car.g.params.frontOverhang} 0)`}>
         <SideView {...car} />
       </g>
-      <g transform={`translate(${FRONT_X} ${LOWER_GROUND})`}>
+      <g transform={`translate(${-car.g.params.frontOverhang} ${TOP_Y})`}>
+        <TopSides {...car} />
+      </g>
+      <g transform={`translate(${ends.front} ${LOWER_GROUND})`}>
         <EndView {...car} art={FRONT} />
       </g>
-      <g transform={`translate(${REAR_X} ${LOWER_GROUND})`}>
+      <g transform={`translate(${ends.rear} ${LOWER_GROUND})`}>
         <EndView {...car} art={REAR} />
       </g>
     </>
@@ -167,7 +281,7 @@ function Views(car: CarProps) {
 
 /** Fixed: lines sit half a wheel off the axle, so the default front wheel fills one square. */
 function Grid() {
-  const xs = Array.from({ length: 15 }, (_, i) => (i - 5.5) * U)
+  const xs = Array.from({ length: 18 }, (_, i) => (i - 6.5) * U)
   const ys = Array.from({ length: 8 }, (_, i) => (i - 3) * U)
   return (
     <g stroke="#dcdcdc" strokeWidth={0.005}>
@@ -245,7 +359,7 @@ function VDim({ a, b, at, left, ...m }: DimProps) {
   )
 }
 
-function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark> }) {
+function Measures({ g, base, marks, ends }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark>; ends: Ends }) {
   const p = g.params
   const d = base.params
   const h = g.hardpoints
@@ -263,7 +377,7 @@ function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; m
       <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} />
       <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} red={marks.has('cabin')} />
       <VDim a={0} b={h.height} at={front - 1.15 * U} left value={h.height} base={base.hardpoints.height} />
-      {[FRONT_X, REAR_X].map((x) => (
+      {[ends.front, ends.rear].map((x) => (
         <g key={x}>
           <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={LOWER_GROUND + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" red={marks.has('cabinWidth')} />
           <HDim a={x - p.width / 2} b={x + p.width / 2} at={LOWER_GROUND + 0.36} value={p.width} base={d.width} unit=" wheels wide" red={marks.has('width')} />
@@ -277,18 +391,33 @@ function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; m
 }
 
 /** Min and max of the control in use, where they land on the car. */
-function LimitGuides({ g, active, limits }: { g: CoupeGeometry; active: ControlKey; limits: AppLimits }) {
+function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; active: ControlKey; limits: AppLimits; top: Top; places: Ends }) {
   const [lo, hi] = limits[active]
   const p = g.params
   const line = { stroke: BLUE, strokeWidth: 0.012, strokeDasharray: '0.05 0.03', fill: 'none' } as const
   const name = ['min', 'max']
 
+  if (isTop(active))
+    return (
+      <g transform={`translate(${-p.frontOverhang} ${TOP_Y})`}>
+        {[lo, hi].map((v, i) => {
+          const d = topLine(coupeTopView({ ...g.car, plan: coupePlan(p, { ...top, [active]: v }) }).body)
+          return (
+            <g key={name[i]}>
+              <path {...line} d={d} />
+              <path {...line} d={d} transform="scale(1 -1)" />
+            </g>
+          )
+        })}
+      </g>
+    )
+
   if (!isSize(active)) {
     const parts = active === 'corners' ? null : active === 'cut' ? ['roof', 'tail'] : [active as string]
     const w = warp(p)
     const ends = [
-      { x: FRONT_X, art: FRONT },
-      { x: REAR_X, art: REAR },
+      { x: places.front, art: FRONT },
+      { x: places.rear, art: REAR },
     ]
     return (
       <>
@@ -364,7 +493,7 @@ function LimitGuides({ g, active, limits }: { g: CoupeGeometry; active: ControlK
     case 'cabinWidth':
       return (
         <g>
-          {[FRONT_X, REAR_X].map((x) => (
+          {[places.front, places.rear].map((x) => (
             <g key={x}>
               {upright(ends.map((v) => x + v / 2), LOWER_GROUND, above)}
               {upright(ends.map((v) => x - v / 2), LOWER_GROUND, above, false)}
@@ -421,30 +550,40 @@ interface DrawingProps {
   limits: AppLimits
   /** The control in use: only its limits are drawn. */
   active: ControlKey
+  /** Top view controls, to draw their limits. */
+  top: Top
+  anchor: PlanKey
+  onAnchor: (k: PlanKey) => void
 }
 
-export function CoupeDrawing({ g, base, marks, show, limits, active }: DrawingProps) {
+export function CoupeDrawing({ g, base, marks, show, limits, active, top, anchor, onAnchor }: DrawingProps) {
+  const ends = endsAt(g.params)
   return (
     <svg
       viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`}
       className="block h-auto w-full"
-      role="img"
-      aria-label="Coupe technical drawing: side, front and rear views, with the default car in blue behind"
+      role="group"
+      aria-label="Coupe technical drawing: side, top, front and rear views, with the default car in blue behind"
     >
       {show.grid && <Grid />}
       <g stroke={INK} strokeWidth={0.01}>
         <line x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={0} y2={0} />
-        <line x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={LOWER_GROUND} y2={LOWER_GROUND} />
+        {[ends.front, ends.rear].map((x) => (
+          <line key={x} x1={x - g.params.width / 2 - 0.12} x2={x + g.params.width / 2 + 0.12} y1={LOWER_GROUND} y2={LOWER_GROUND} />
+        ))}
       </g>
       {show.base && (
-        <Views g={base} marks={NO_MARKS} ink={BLUE} ghost />
+        <Views g={base} ends={ends} marks={NO_MARKS} ink={BLUE} ghost />
       )}
-      <Views g={g} marks={marks} ink={INK} />
+      <Views g={g} ends={ends} marks={marks} ink={INK} />
       {show.measures && (
-        <Measures g={g} base={base} marks={marks} />
+        <Measures g={g} base={base} marks={marks} ends={ends} />
       )}
-      <LimitGuides g={g} active={active} limits={limits} />
+      <LimitGuides g={g} active={active} limits={limits} top={top} places={ends} />
       {show.hardpoints && <Hardpoints g={g} />}
+      <g transform={`translate(${-g.params.frontOverhang} ${TOP_Y})`}>
+        <Anchors g={g} anchor={anchor} onAnchor={onAnchor} />
+      </g>
     </svg>
   )
 }
