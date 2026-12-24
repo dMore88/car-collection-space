@@ -89,7 +89,6 @@ const SEAT: Record<BodyKey, [row: number, cut: number]> = {
 const PLAN_CUT: Record<PlanKey, number> = { front: 1, middle: 6, rear: 12 }
 /** Between which cuts a line follows its anchors. Without ends, the whole line does. */
 const REACH: { row: number; from?: number; to?: number }[] = [{ row: ROOF_EDGE, from: 2, to: 12 }, { row: SHOULDER, from: 0, to: 13 }, { row: TUCK }]
-export const rowOf = (k: BodyKey): Row => ROWS[SEAT[k][0]]
 
 /** Round as drawn, per anchor. */
 export const BODY_ROUND: Record<BodyKey, number> = {
@@ -122,6 +121,13 @@ export const BODY_RANGE = Object.fromEntries([
   ]),
   ...PLAN_KEYS.map((k) => [`${k}Y`, { min: PLAN_CM[k][0], max: PLAN_CM[k][1], step: 1 }]),
 ]) as Record<BodyControl, { min: number; max: number; step: number }>
+
+/** A side point goes out until it reaches the body width: the most centimeters its slider allows. */
+const outStop = (k: BodyKey, auto: XYZ[][], half: number) => {
+  const [row, cut] = SEAT[k]
+  return Math.max(0, Math.min(CM[k].z[1], Math.floor((half - auto[cut][row][2]) * 100 + 1e-6)))
+}
+export const bodyStop = (car: Car, plain: Body, k: BodyKey) => outStop(k, plain.grid, car.sizes.bodyWidth / 2)
 
 // ── Where the sliders and the side points put the grid ───────────────────
 
@@ -360,7 +366,7 @@ export function placeBody(car: Car, outlines: Outlines, edits: BodyEdits = {}): 
     BODY_KEYS.map((k) => {
       const [row, cut] = SEAT[k]
       const [x, y, z] = auto[cut][row]
-      return [k, { x: x + cm(`${k}:x`), y: y + cm(`${k}:y`), z: z + cm(`${k}:z`), round: edits[`${k}:round`] ?? BODY_ROUND[k] }]
+      return [k, { x: x + cm(`${k}:x`), y: y + cm(`${k}:y`), z: z + Math.min(cm(`${k}:z`), outStop(k, auto, car.sizes.bodyWidth / 2) / 100), round: edits[`${k}:round`] ?? BODY_ROUND[k] }]
     }),
   ) as Record<BodyKey, BodyPoint>
   const widestY = Object.fromEntries(PLAN_KEYS.map((k) => [k, auto[PLAN_CUT[k]][WIDEST][1] + cm(`${k}Y`)])) as Record<PlanKey, number>
@@ -375,7 +381,8 @@ export function withControl(car: Car, plain: Body, k: BodyControl, v: number): C
     return { ...car, plan: { ...car.plan!, [p]: { ...car.plan![p], y: plain.grid[PLAN_CUT[p]][WIDEST][1] + v / 100 } } }
   }
   const [row, cut] = SEAT[key]
-  const to = axis === 'round' ? v : plain.grid[cut][row][{ x: 0, y: 1, z: 2 }[axis]] + v / 100
+  const at = axis === 'z' ? Math.min(v, bodyStop(car, plain, key)) : v
+  const to = axis === 'round' ? v : plain.grid[cut][row][{ x: 0, y: 1, z: 2 }[axis]] + at / 100
   return { ...car, body: { ...car.body!, [key]: { ...car.body![key], [axis]: to } } }
 }
 
@@ -416,7 +423,10 @@ export function moveBody(car: Car, plain: Body): { body: Body; plain: Body } {
   const still = Object.values(by).every((v) => v.every((d) => d === 0)) && Object.values(widest).every((d) => d === 0) && Object.values(soft).every((d) => d === 0)
   if (still) return { body: plain, plain }
   const sharper = Object.fromEntries(REACH.map(({ row, from, to }) => [row, spread(row, from, to, (k) => -soft[k] / 10)])) as Record<number, (cut: number) => number>
-  return { body: drawGrid(moveGrid(auto, by, widest), (r, c) => sharper[r]?.(c) ?? 0), plain }
+  const half = car.sizes.bodyWidth / 2
+  const grid = moveGrid(auto, by, widest)
+  for (const cut of grid) for (const p of cut) p[2] = Math.min(p[2], half) // between two anchors nothing passes the body width either
+  return { body: drawGrid(grid, (r, c) => sharper[r]?.(c) ?? 0), plain }
 }
 
 // ── Skin ─────────────────────────────────────────────────────────────────
@@ -503,11 +513,11 @@ export function crossedLines({ lines }: Body): string[] {
   need('roof edge and center line', gap(CENTER, ROOF_EDGE, y, glass0 + 1, glass1), 0)
   need('window base and shoulder', gap(SHOULDER, WINDOW_BASE, z, hood, tail), 0.01)
   need('window base and shoulder', gap(WINDOW_BASE, SHOULDER, y, hood + 5, tail), 0.005)
-  need('shoulder and widest line', gap(WIDEST, SHOULDER, z, hood, tail), 0)
-  need('shoulder and widest line', gap(SHOULDER, WIDEST, y, hood, tail), 0.03)
-  need('widest line and lower tuck', gap(WIDEST, TUCK, z, hood, tail), 0)
-  need('widest line and lower tuck', gap(WIDEST, TUCK, y, hood, tail), 0.05)
-  need('lower tuck and sill', gap(TUCK, SILL, y, hood, tail), 0.03)
+  need('shoulder and body edge', gap(WIDEST, SHOULDER, z, hood, tail), 0)
+  need('shoulder and body edge', gap(SHOULDER, WIDEST, y, hood, tail), 0.03)
+  need('body edge and lower body', gap(WIDEST, TUCK, z, hood, tail), 0)
+  need('body edge and lower body', gap(WIDEST, TUCK, y, hood, tail), 0.05)
+  need('lower body and sill', gap(TUCK, SILL, y, hood, tail), 0.03)
   return [...out]
 }
 

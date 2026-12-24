@@ -1,7 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LIMITS } from './appLimits'
 import { COUPE_UNITS, DEFAULT_LINES, LINE_MAX, buildCoupe, paramsFromUnits, type Lines, type Mark } from './coupe'
 import { CoupeDrawing } from './CoupeDrawing'
 import { FRONT, REAR } from './endViews'
@@ -29,7 +28,7 @@ describe.each(CASES)('coupeViews: %s', (_, u, l) => {
   it('reads the very paths the page draws', () => {
     const g = buildCoupe(params, lines)
     const show = { grid: false, base: false, lines: false, hardpoints: false, measures: false }
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<Mark>(), show, limits: DEFAULT_LIMITS, active: 'wheelbase', preview: () => g, onPick: () => {}, onNudge: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<Mark>(), show, anchor: null, onPick: () => {}, onNudge: () => {} }))
     const side = sidePath(g).body
     expect(html).toContain(`d="${side}"`)
     // Every corner of the drawn path is a point of the exported outline.

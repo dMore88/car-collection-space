@@ -10,8 +10,8 @@
 // thing the drawing reads, so the JSON and the drawing can't differ.
 
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
-import { PLAN_KEYS, POINT_KEYS, type Car, type CarPoint, type PointKey } from './car'
-import { crossedLines, drawBody, groove, moveBody, moveTop, moveWindow, placeBody, withControl, type Body, type BodyControl, type BodyEdits, type Outlines } from './body'
+import { PLAN_KEYS, POINT_KEYS, type BodyKey, type Car, type CarPoint, type PointKey } from './car'
+import { BODY_RANGE, bodyStop, crossedLines, drawBody, groove, moveBody, moveTop, moveWindow, placeBody, withControl, type Body, type BodyControl, type BodyEdits, type Outlines } from './body'
 import type { Bezier, Check, Geometry, LabHardpoints, Params, Shape } from './model'
 import { DEFAULT_TOP, bodyOutline, cabinRoom, coupePlan, coupeTopView, tireCover, type Top, type TopView } from './plan'
 
@@ -80,7 +80,9 @@ export function settle(u: Record<keyof CoupeParams, number>): Record<keyof Coupe
   const { step } = COUPE_RANGE.frontOverhang
   const floor = Math.ceil(minOverhang(unitsToM(u.wheelDiameter)) / UNIT_M / step - 1e-6) * step
   const fit = (v: number) => Math.round(Math.max(v, floor) * 100) / 100
-  return { ...u, frontOverhang: fit(u.frontOverhang), rearOverhang: fit(u.rearOverhang) }
+  // The cabin stays inside the body, one step of its slider at least.
+  const cabinWidth = Math.round(Math.min(u.cabinWidth, u.width - COUPE_RANGE.cabinWidth.step) * 100) / 100
+  return { ...u, frontOverhang: fit(u.frontOverhang), rearOverhang: fit(u.rearOverhang), cabinWidth }
 }
 
 // ── Sheet → meters ───────────────────────────────────────────────────────
@@ -363,8 +365,8 @@ const CM: Record<PointKey, { x?: [number, number]; y?: [number, number] }> = {
   roofStart: { x: [-24, 24], y: [-14, 4] },
   roofEnd: { x: [-30, 60] },
   deckStart: { x: [-40, 30], y: [-10, 14] },
-  tailTop: { x: [-30, 14], y: [-14, 14] },
-  tailCut: { x: [-16, 16], y: [-8, 8] },
+  tailTop: { x: [-30, 12], y: [-14, 14] },
+  tailCut: { x: [-16, 14], y: [-8, 8] },
   rearBumper: { y: [-24, 14] },
   rearChin: { x: [-20, 10], y: [0, 20] },
 }
@@ -379,21 +381,50 @@ export const POINT_RANGE = Object.fromEntries(
   ]),
 ) as Record<PointControl, { min: number; max: number; step: number }>
 
-/** Puts the car's points where the sliders and line controls say. */
-export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}): Car {
+/** How far a center point may move before it reaches a bumper, centimeters, on its slider's steps. */
+const alongStops = (x: number, length: number): [min: number, max: number] => {
+  const steps = (gap: number) => Math.max(0, Math.floor(gap * 50 + 1e-6)) * 2
+  return [-steps(x), steps(length - x)]
+}
+
+/** Where the sizes and the lines put the side points, before any of them moves. */
+export function restingPoints(p: CoupeParams, lines: Lines = DEFAULT_LINES): Record<PointKey, Point> {
   const w = warp(p)
-  const { nose, hood, windshield, roof, tail, cut, corners } = lines
   const drawn = Object.fromEntries(Object.entries(DRAWN).map(([k, [x, y]]) => [k, { x: w.x(x), y: w.y(y) }])) as Record<DrawnKey, Point>
-  const bent = bentLines(drawn, { nose, hood, windshield, roof, tail }, w)
-  const depth = cut / (LINE_MAX / 2)
-  const spots: Record<PointKey, Point> = {
+  const bent = bentLines(drawn, lines, w)
+  const depth = lines.cut / (LINE_MAX / 2)
+  return {
     ...drawn,
     deckStart: shift(bent.roof[1].p1, bent.lip[0].p1, Math.min(1, depth)), // the lip stays small; only the notch gets deeper
     tailCut: shift(bent.tail[0].p1, bent.notch, depth),
   }
+}
+
+/** How far each slider goes on this car: its own range, up to the stop. Nothing passes the bumpers or the body width. */
+export function stopsOf(g: CoupeGeometry, rest: Record<PointKey, Point>, k: PointControl | BodyControl): { min: number; max: number; step: number } {
+  const [key, axis] = k.split(':')
+  if (k in POINT_RANGE) {
+    const range = POINT_RANGE[k as PointControl]
+    if (axis !== 'x') return range
+    const [min, max] = alongStops(rest[key as PointKey].x, rest.rearBumper.x)
+    return { ...range, min: Math.max(range.min, min), max: Math.min(range.max, max) }
+  }
+  const range = BODY_RANGE[k as BodyControl]
+  return axis === 'z' ? { ...range, max: bodyStop(g.car, g.plain, key as BodyKey) } : range
+}
+
+/** Puts the car's points where the sliders and line controls say. */
+export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}): Car {
+  const { nose, hood, windshield, roof, tail, corners } = lines
+  const spots = restingPoints(p, lines)
   const edit = (k: string) => (edits as Record<string, number | undefined>)[k]
+  // Nothing on the center line passes a bumper.
+  const along = (k: PointKey) => {
+    const [min, max] = alongStops(spots[k].x, spots.rearBumper.x)
+    return Math.min(max, Math.max(min, edit(`${k}:x`) ?? 0))
+  }
   const place = (k: PointKey): CarPoint => ({
-    x: spots[k].x + (edit(`${k}:x`) ?? 0) / 100,
+    x: spots[k].x + along(k) / 100,
     y: spots[k].y + (edit(`${k}:y`) ?? 0) / 100,
     round: edit(`${k}:round`) ?? corners,
   })
@@ -834,7 +865,7 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
     },
     {
       kind: 'signature', label: 'Body lines don’t cross', marks: ['body'],
-      why: 'Roof edge, shoulder, widest line and lower tuck keep their order from top to bottom.',
+      why: 'Roof edge, shoulder, body edge and lower body keep their order from top to bottom.',
       pass: tangled.length === 0, value: tangled.join(', ') || 'yes',
     },
     {
