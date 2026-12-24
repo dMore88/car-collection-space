@@ -1,27 +1,46 @@
 import { useId, type ReactNode } from 'react'
-import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
-import { isSize, type AppLimits, type ControlKey } from './appLimits'
-import { COUPE_UNITS, buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
+import { UNIT_M, mToUnits, type Point } from '../../core'
+import { ROWS, type Row, type XYZ } from './body'
+import { BODY_KEYS, PLAN_KEYS, POINT_KEYS } from './car'
+import { LINE_PARTS, warp, type CoupeGeometry, type LinePart, type Mark, type Warp } from './coupe'
+import type { ControlKey } from './controls'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
+import { placeDetails } from './details'
 import { formatUnits } from './format'
+<<<<<<< HEAD
 import { endPath, mapPath, pt, sidePath } from './views'
+=======
+import { outlineY } from './model'
+import { coupePlan, halfWidthAt, tires, type TopPoint } from './plan'
+import { ANCHORS, anchorControls, isBend, isSizeAnchor, type AnchorKey, type SizeAnchor } from './points'
+import { endPath, followAnchors, mapPath, pt, sidePath } from './views'
+>>>>>>> origin/main
 
-// Technical drawing of the coupe: side, front and rear at one scale, on a wheel
+// Technical drawing of the coupe: side, top, front and rear at one scale, on a wheel
 // grid that never moves. The front axle is pinned to the grid, so the car grows
 // around it. Real meters; screen y = −y, ground at 0.
 
 const U = UNIT_M
-// The default car sits in the middle; the width leaves room for the longest one.
-const CENTER = ((COUPE_UNITS.wheelbase + COUPE_UNITS.rearOverhang - COUPE_UNITS.frontOverhang) / 2) * U
-const VIEW = { x: CENTER - 7.05 * U, y: -3.1 * U, w: 14.1 * U, h: 7.9 * U }
-const LOWER_GROUND = 4 * U // the front and rear views stand on a grid line too
-const FRONT_X = CENTER - 2.5 * U
-const REAR_X = CENTER + 2.5 * U
+// Side view over top view on the left; front view over rear view on the right.
+const VIEW = { x: -3.6 * U, y: -3.1 * U, w: 16 * U, h: 8 * U }
+const TOP_Y = 2.65 * U // center line of the top view
+const REAR_GROUND = 4 * U // the rear view stands on a grid line; the front view shares the side view's ground
+const END_X = 9.8 * U
+
+/** Center line of the front and rear views. They stay put, unless a long car needs their place. */
+function endsAt({ wheelbase, rearOverhang, width }: CoupeGeometry['params']): Ends {
+  const x = Math.min(VIEW.x + VIEW.w - width / 2 - 0.05 * U, Math.max(END_X, wheelbase + rearOverhang + width / 2 + 1.95 * U))
+  return [
+    { x, ground: 0, art: FRONT },
+    { x, ground: REAR_GROUND, art: REAR },
+  ]
+}
+type Ends = readonly { x: number; ground: number; art: EndArt }[]
 
 const INK = '#171717'
 const RED = '#dc2626'
 const BLUE = '#2563eb'
-const FONT = 0.115 * U
+const FONT = 0.135 * U
 
 const n = (v: number) => v.toFixed(4)
 
@@ -30,11 +49,7 @@ const n = (v: number) => v.toFixed(4)
 const SIDE = {
   door: 'M 171,98 C 165.6,80 164.6,56 167,34 Q 168,25 176,25 L 269,25 Q 280,25 286,34 L 298,54 Q 301,60 299.6,67 C 297,80 291,91 283,99.8',
   rest: [
-    'M 10.6,64 L 44,77.6 L 37,69 L 18,61.4 Z',
-    'M 0,38 L 24,42 L 17,27.6 L 0,25.4 Z',
-    'M 474,90 L 417,93 L 428,84.4 L 476,78 Z',
     'M 411.6,52 L 480,52',
-    'M 263,86.6 L 280,87.2 L 280,83 L 263,82.4 Z',
     'M 191,99 L 189,107 L 194,110.6 L 206,109 L 207,101.4 L 201,99.2 Z',
   ],
 }
@@ -52,12 +67,50 @@ interface CarProps {
   ink: string
   /** The default car: filled, with heavier lines, so it reads behind the edited one. */
   ghost?: boolean
+  /** Draw the body lines too. */
+  lines?: boolean
 }
 
 const GHOST_FILL = { fill: BLUE, fillOpacity: 0.25, stroke: 'none' } as const
 const weights = (ghost?: boolean) => (ghost ? { bold: 0.032, fine: 0.02, strokeOpacity: 0.3 } : { bold: 0.021, fine: 0.013, strokeOpacity: 1 })
 
+<<<<<<< HEAD
 function SideView({ g, marks, ink, ghost }: CarProps) {
+=======
+// The eight lines as each view sees them. The center line, the sill and the floor are
+// already part of the outlines.
+const THIN = { strokeWidth: 0.007, strokeOpacity: 0.55 } as const
+const sideOf = ([x, y]: XYZ) => `${n(x)},${n(-y)}`
+const topOf = ([x, , z]: XYZ) => `${n(x)},${n(-z)}`
+const endOf = ([, y, z]: XYZ) => `${n(z)},${n(-y)}`
+/** The stretch of each line that faces the front and the rear, in steps along the car. */
+const FACING: Partial<Record<Row, { front: [number, number]; rear: [number, number] }>> = {
+  roofEdge: { front: [50, 61], rear: [80, 101] },
+  shoulder: { front: [0, 31], rear: [90, 131] },
+  widest: { front: [0, 24], rear: [98, 131] },
+  tuck: { front: [0, 21], rear: [100, 131] },
+}
+function BodyLines({ g, rows, see, part, red }: { g: CoupeGeometry; rows: Row[]; see: (p: XYZ) => string; part?: 'front' | 'rear'; red: boolean }) {
+  return (
+    <g {...THIN} stroke={red ? RED : BLUE}>
+      {rows.map((r) => {
+        const line = g.body.lines[ROWS.indexOf(r)]
+        return <path key={r} data-line={r} d={`M ${(part ? line.slice(...FACING[r]![part]) : line).map(see).join(' L ')}`} />
+      })}
+    </g>
+  )
+}
+
+/** Lamps, grille and handles as one view sees them. */
+function Details({ g, faces, see }: { g: CoupeGeometry; faces: string[]; see: (p: XYZ) => readonly [number, number] }) {
+  const radius = detailRadius(g.lines.corners) / 100
+  return placeDetails(g)
+    .filter((d) => faces.includes(d.face) || faces.includes(d.name))
+    .map((d) => <path key={d.name} data-detail={d.name} d={roundPath(d.points.map(see), !d.open, radius)} />)
+}
+
+function SideView({ g, marks, ink, ghost, lines }: CarProps) {
+>>>>>>> origin/main
   const { bold, fine, strokeOpacity } = weights(ghost)
   const clip = useId()
   const w = warp(g.params)
@@ -84,6 +137,10 @@ function SideView({ g, marks, ink, ghost }: CarProps) {
       </clipPath>
       <g strokeWidth={fine} clipPath={`url(#${clip})`}>
         <path d={mapPath(SIDE.door, w.x, w.y)} stroke={ink} />
+        <g stroke={ink}>
+          <Details g={g} faces={['side', 'headlight', 'intake', 'taillight']} see={([x, y]) => [x, -y]} />
+        </g>
+        {!ghost && lines && <BodyLines g={g} rows={['roofEdge', 'shoulder', 'widest', 'tuck']} see={sideOf} red={marks.has('body')} />}
         {SIDE.rest.map((d) => (
           <path key={d} d={mapPath(roundDetail(d, corners), w.x, w.y)} stroke={ink} />
         ))}
@@ -106,7 +163,7 @@ function SideView({ g, marks, ink, ghost }: CarProps) {
   )
 }
 
-function EndView({ g, marks, ink, ghost, art }: CarProps & { art: EndArt }) {
+function EndView({ g, marks, ink, ghost, lines, art }: CarProps & { art: EndArt }) {
   const clip = useId()
   const { corners } = g.lines
   const { bold, fine, strokeOpacity } = weights(ghost)
@@ -120,6 +177,10 @@ function EndView({ g, marks, ink, ghost, art }: CarProps & { art: EndArt }) {
   const gc = n(-g.params.rideHeight)
   const top = n(-w.y(tireTop(corners)))
   const body = endPath(g, art)
+<<<<<<< HEAD
+=======
+  const face = art === FRONT ? 'front' : 'rear'
+>>>>>>> origin/main
   const outline = marks.has('width') ? RED : ink
   const tire = `M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${top}`
   const half = (
@@ -134,7 +195,11 @@ function EndView({ g, marks, ink, ghost, art }: CarProps & { art: EndArt }) {
         {art.rest.map((p) => (
           <path key={p} d={d(roundDetail(p, corners))} stroke={ink} />
         ))}
-        <path d={d(cornered(art.glass, corners))} stroke={marks.has('cabin') || marks.has('cabinWidth') ? RED : ink} />
+        <g stroke={ink}>
+          <Details g={g} faces={[face]} see={([, y, z]) => [z, -y]} />
+        </g>
+        {!ghost && lines && <BodyLines g={g} rows={['roofEdge', 'shoulder', 'widest', 'tuck']} see={endOf} part={face} red={marks.has('body')} />}
+        <path d={followAnchors(g, d(cornered(art.glass, corners)))} stroke={marks.has('cabin') || marks.has('cabinWidth') ? RED : ink} />
       </g>
       <path d={body} strokeWidth={bold} stroke={outline} />
     </>
@@ -147,19 +212,258 @@ function EndView({ g, marks, ink, ghost, art }: CarProps & { art: EndArt }) {
   )
 }
 
-function Views(car: CarProps) {
+const topLine = (pts: TopPoint[]) => `M ${pts.map((p) => `${n(p.x)},${n(-p.z)}`).join(' L ')}`
+
+function TopHalf({ g, marks, ink, ghost, lines }: CarProps) {
+  const { bold, fine } = weights(ghost)
+  const clip = useId()
+  const w = warp(g.params)
+  const { body, cabin, roof, windshield, rearWindow } = g.top
+  const { tailTop, cowl } = g.hardpoints
+  const { front, rear } = g.car.plan ?? coupePlan(g.params)
+  const doors = marks.has('doors')
+  const glass = doors || marks.has('cabin') || marks.has('cabinWidth') ? RED : ink
+  const outline = topLine(body)
+  const last = (pts: TopPoint[]) => pts[pts.length - 1]
+  const edge = (a: TopPoint[], b: TopPoint[]) => topLine([last(a), last(b)])
+  // Same mirror as in the front view: same reach, same place on the door.
+  const foot = w.z(MIRROR_FOOT, SHEET_CABIN_Y)
+  const mx = w.x(198)
+  const mirror: [number, number][] = [[-0.025, -0.01], [-0.025, 0.07], [-0.065, 0.09], [-0.07, 0.25], [-0.01, 0.277], [0.07, 0.245], [0.07, 0.09], [0.025, 0.07], [0.025, -0.01]]
+  const corner = last(windshield.base)
+  const crease = `M ${n(corner.x)},${n(-corner.z)} C ${n(cowl.x * 0.72)},${n(-corner.z * 0.97)} ${n(cowl.x * 0.4)},${n(-front.z * 0.8)} ${n(cowl.x * 0.12)},${n(-front.z * 0.75)}`
+  const lip = `M ${n(tailTop.x)},0 C ${n(tailTop.x)},${n(-rear.z * 0.25)} ${n(tailTop.x - 0.015)},${n(-rear.z * 0.45)} ${n(tailTop.x - 0.06)},${n(-rear.z * 0.62)}`
+  return (
+    <>
+      {ghost && <path d={outline} {...GHOST_FILL} />}
+      {!ghost &&
+        tires(g.car).map(({ x0, x1, inner, outer }) => (
+          <path key={x0} d={`M ${n(x0)},${n(-inner)} L ${n(x1)},${n(-inner)} L ${n(x1)},${n(-outer)} L ${n(x0)},${n(-outer)} Z`} stroke={marks.has('wheels') ? RED : '#8a8a8a'} strokeWidth={0.007} strokeDasharray="0.035 0.025" />
+        ))}
+      <path data-top="body" d={outline} strokeWidth={bold} stroke={doors || marks.has('width') ? RED : ink} />
+      <clipPath id={clip}>
+        <path d={`${outline} Z`} />
+      </clipPath>
+      <g clipPath={`url(#${clip})`} stroke={ink}>
+        <path d={crease} />
+        <path d={lip} />
+        {!ghost && lines && <BodyLines g={g} rows={['roofEdge', 'shoulder', 'widest', 'tuck']} see={topOf} red={marks.has('body')} />}
+      </g>
+      <path d={`${topLine(mirror.map(([x, z]) => ({ x: mx + x, z: foot + z })))} Z`} stroke={ink} fill={ghost ? 'none' : '#ffffff'} />
+      <path data-top="cabin" d={topLine(cabin)} strokeWidth={bold} stroke={glass} />
+      <path data-top="roof" d={topLine(roof)} stroke={glass} />
+      <path d={`${edge(windshield.base, windshield.top)} ${edge(rearWindow.base, rearWindow.top)}`} stroke={glass} strokeWidth={fine} />
+    </>
+  )
+}
+
+function TopSides(car: CarProps) {
+  const { fine, strokeOpacity } = weights(car.ghost)
+  return (
+    <g fill="none" strokeWidth={fine} strokeLinejoin="round" strokeLinecap="round" strokeOpacity={strokeOpacity}>
+      <TopHalf {...car} />
+      <g transform="scale(1 -1)">
+        <TopHalf {...car} />
+      </g>
+    </g>
+  )
+}
+
+function Views({ ends, ...car }: CarProps & { ends: Ends }) {
   return (
     <>
       <g transform={`translate(${-car.g.params.frontOverhang} 0)`}>
         <SideView {...car} />
       </g>
-      <g transform={`translate(${FRONT_X} ${LOWER_GROUND})`}>
-        <EndView {...car} art={FRONT} />
+      <g transform={`translate(${-car.g.params.frontOverhang} ${TOP_Y})`}>
+        <TopSides {...car} />
       </g>
-      <g transform={`translate(${REAR_X} ${LOWER_GROUND})`}>
-        <EndView {...car} art={REAR} />
-      </g>
+      {ends.map(({ x, ground, art }) => (
+        <g key={ground} transform={`translate(${x} ${ground})`}>
+          <EndView {...car} art={art} />
+        </g>
+      ))}
     </>
+  )
+}
+
+// ── Points to click ──────────────────────────────────────────────────────
+
+/** An arrow key's slider, and whether the key makes it go up or down. */
+type Arrow = [control: ControlKey, sign: 1 | -1]
+interface Spot {
+  anchor: AnchorKey
+  label: string
+  /** Screen position. */
+  at: [x: number, y: number]
+  /** The same point on the other side of the car. */
+  mirror?: [x: number, y: number]
+  /** What the arrow keys do in this view: right, and up. */
+  right?: Arrow
+  up?: Arrow
+}
+
+type BodyAnchor = Exclude<AnchorKey, SizeAnchor | LinePart>
+type Where = Record<BodyAnchor, XYZ>
+/** Every anchor on the body, meters. */
+function anchorSpots({ car, params }: CoupeGeometry): Where {
+  const plan = car.plan ?? coupePlan(params)
+  return Object.fromEntries([
+    ...POINT_KEYS.map((k) => [k, [car.points[k].x, car.points[k].y, 0]]),
+    ...PLAN_KEYS.map((k) => [k, [plan[k].x, plan[k].y ?? 0, plan[k].z]]),
+    ...BODY_KEYS.map((k) => [k, [car.body?.[k].x ?? 0, car.body?.[k].y ?? 0, car.body?.[k].z ?? 0]]),
+  ]) as Where
+}
+
+const ALL = (Object.keys(ANCHORS) as AnchorKey[]).filter((k): k is BodyAnchor => !isSizeAnchor(k) && !isBend(k))
+const FROM_FRONT: BodyAnchor[] = ['frontChin', 'frontBumper', 'hoodFront', 'cowl', 'roofStart', 'roofEnd', 'windshieldFoot', 'windshieldTop', 'shoulderFront', 'front', 'tuckFront']
+const FROM_REAR: BodyAnchor[] = ['roofEnd', 'deckStart', 'tailTop', 'tailCut', 'rearBumper', 'rearChin', 'rearWindowTop', 'rearWindowFoot', 'shoulderRear', 'rear', 'tuckRear']
+/** From above, neighbors that nearly touch go on opposite sides of the car. */
+const NEAR_SIDE: BodyAnchor[] = ['tuckFront', 'tuckMiddle', 'tuckRear', 'windshieldFoot', 'windshieldTop', 'rearWindowTop', 'rearWindowFoot']
+
+/** The middle of each bent line, where its anchor sits. */
+function bendSpots({ car, samples }: CoupeGeometry): Record<LinePart, Point> {
+  const { frontBumper, hoodFront, cowl, roofStart, roofEnd, tailTop, rearBumper, rearChin } = car.points
+  const over = (a: Point, b: Point): Point => {
+    const x = (a.x + b.x) / 2
+    return { x, y: outlineY(samples, x) }
+  }
+  // The nose and the tail stand up, so they are read at a height: the first and the last place the outline crosses it.
+  const beside = (a: Point, b: Point, line: Point[]): Point => {
+    const y = (a.y + b.y) / 2
+    const i = line.findIndex((q, k) => k > 0 && line[k - 1].y < y && q.y >= y)
+    if (i < 0) return { x: a.x, y }
+    const [p, q] = [line[i - 1], line[i]]
+    return { x: p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y), y }
+  }
+  return { nose: beside(frontBumper, hoodFront, samples), hood: over(hoodFront, cowl), windshield: over(cowl, roofStart), roof: over(roofEnd, tailTop), tail: beside(rearBumper, rearChin, [...samples].reverse()) }
+}
+
+/** Every view with its points, each one tied to the sliders that move it. */
+function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number, y: number, w: number, h: number]; spots: Spot[] }[] {
+  const p = g.params
+  const h = g.hardpoints
+  const nose = -p.frontOverhang
+  const where = anchorSpots(g)
+  const pad = 0.12
+  const half = p.width / 2
+  const belt = p.rideHeight + p.bodyHeight
+  const bends = bendSpots(g)
+  const spot = (k: AnchorKey, at: [number, number], rest: Partial<Spot> = {}): Spot => ({ anchor: k, label: ANCHORS[k].name, at, ...rest })
+  const doorX = p.wheelbase * 0.46
+  const cabinX = p.wheelbase * 0.57
+  // Just behind the axle, clear of the shoulder's own point.
+  const widthX = p.wheelbase + 0.2
+  const sideAbove = halfWidthAt(g.top.body, p.frontOverhang + widthX)
+  const anchor = (k: BodyAnchor, at: [number, number], view: 'side' | 'top' | 'end', mirror?: [number, number]): Spot => {
+    const { out, up } = anchorControls(k) as Record<'out' | 'up', ControlKey>
+    // The center line moves along the car, the sides across it.
+    const beside = where[k][2] > 0
+    // The front axle never moves on the page, so a longer front goes to the left.
+    const along: Arrow = [out, out === 'frontOverhang' ? -1 : 1]
+    return spot(k, at, {
+      mirror: beside ? mirror : undefined,
+      right: view === 'end' ? (beside ? [out, 1] : undefined) : beside ? undefined : along,
+      up: view !== 'top' ? [up, 1] : beside ? [out, NEAR_SIDE.includes(k) ? -1 : 1] : undefined,
+    })
+  }
+  return [
+    {
+      name: 'Side view',
+      box: [nose - pad, -h.height - pad, h.length + 2 * pad, h.height + pad],
+      spots: [
+        spot('wheelDiameter', [0, -p.wheelDiameter / 2], { up: ['wheelDiameter', 1] }),
+        spot('wheelbase', [p.wheelbase, -p.wheelDiameter / 2], { right: ['wheelbase', 1] }),
+        spot('rideHeight', [doorX, -p.rideHeight], { up: ['rideHeight', 1] }),
+        spot('bodyHeight', [cabinX, -belt], { up: ['bodyHeight', 1] }),
+        // Pulling a line away from the car bends it more.
+        ...LINE_PARTS.map(({ key }) => spot(key, [nose + bends[key].x, -bends[key].y], key === 'nose' ? { right: [key, -1] } : key === 'tail' ? { right: [key, 1] } : { up: [key, 1] })),
+        ...ALL.map((k) => anchor(k, [nose + where[k][0], -where[k][1]], 'side')),
+      ],
+    },
+    {
+      name: 'Top view',
+      box: [nose - pad, TOP_Y - half - pad, h.length + 2 * pad, p.width + 2 * pad],
+      spots: [
+        spot('width', [widthX, TOP_Y - sideAbove], { mirror: [widthX, TOP_Y + sideAbove], up: ['width', 1] }),
+        spot('cabinWidth', [cabinX, TOP_Y - p.cabinWidth / 2], { mirror: [cabinX, TOP_Y + p.cabinWidth / 2], up: ['cabinWidth', 1] }),
+        ...ALL.map((k) => {
+          const [x, , z] = where[k]
+          const side = NEAR_SIDE.includes(k) ? 1 : -1
+          return anchor(k, [nose + x, TOP_Y + side * z], 'top', [nose + x, TOP_Y - side * z])
+        }),
+      ],
+    },
+    ...ends.map(({ x, ground, art }) => ({
+      name: art === FRONT ? 'Front view' : 'Rear view',
+      box: [x - half - pad, ground - h.height - pad, p.width + 2 * pad, h.height + pad] as [number, number, number, number],
+      spots: [
+        spot('width', [x + half, ground - warp(p).y(52)], { mirror: [x - half, ground - warp(p).y(52)], right: ['width', 1] }),
+        spot('cabinWidth', [x + p.cabinWidth / 2, ground - belt], { mirror: [x - p.cabinWidth / 2, ground - belt], right: ['cabinWidth', 1] }),
+        // Beside the center line: the chins sit right there.
+        spot('rideHeight', [x + p.width * 0.2, ground - p.rideHeight], { mirror: [x - p.width * 0.2, ground - p.rideHeight], up: ['rideHeight', 1] }),
+        ...(art === FRONT ? FROM_FRONT : FROM_REAR).map((k) => {
+          const [, y, z] = where[k]
+          return anchor(k, [x + z, ground - y], 'end', [x - z, ground - y])
+        }),
+      ],
+    })),
+  ]
+}
+
+const HIDDEN = 'opacity-0 transition-opacity group-hover/view:opacity-100 group-focus-within/view:opacity-100 [@media(hover:none)]:opacity-100'
+
+/** The points show up when the pointer is over their view; the one in use always shows. */
+function Spots({ g, ends, active, onPick, onNudge }: { g: CoupeGeometry; ends: Ends; active: AnchorKey | null; onPick: DrawingProps['onPick']; onNudge: DrawingProps['onNudge'] }) {
+  return (
+    <g>
+      {spotsOf(g, ends).map(({ name, box: [x, y, w, h], spots }) => (
+        <g key={name} className="group/view" role="group" aria-label={`${name}: points`}>
+          <rect x={x} y={y} width={w} height={h} fill="transparent" />
+          {spots.map(({ anchor, label, at: [cx, cy], mirror, right, up }) => {
+            const on = anchor === active
+            const arrows: Record<string, [Arrow | undefined, 1 | -1]> = { ArrowRight: [right, 1], ArrowLeft: [right, -1], ArrowUp: [up, 1], ArrowDown: [up, -1] }
+            return (
+              <g
+                key={label}
+                role="button"
+                tabIndex={0}
+                aria-label={label}
+                aria-pressed={on}
+                className={`group/spot cursor-pointer outline-none ${on ? '' : HIDDEN}`}
+                onClick={(e) => {
+                  e.currentTarget.focus({ preventScroll: true }) // so the arrow keys work right away
+                  onPick(anchor)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onPick(anchor)
+                    return
+                  }
+                  if (!(e.key in arrows)) return
+                  e.preventDefault()
+                  const [arrow, way] = arrows[e.key]
+                  if (!arrow) return
+                  onPick(anchor, arrow[0])
+                  onNudge(arrow[0], (arrow[1] * way) as 1 | -1)
+                }}
+              >
+                {mirror && <circle cx={mirror[0]} cy={mirror[1]} r={0.026} fill="#ffffff" stroke={BLUE} strokeWidth={0.01} strokeOpacity={0.6} />}
+                <circle cx={cx} cy={cy} r={0.06} fill="transparent" />
+                <circle cx={cx} cy={cy} r={0.06} fill="none" stroke={BLUE} strokeWidth={0.012} className="opacity-0 group-hover/spot:opacity-100 group-focus-visible/spot:opacity-100" />
+                <circle cx={cx} cy={cy} r={0.034} fill={on ? BLUE : '#ffffff'} stroke={BLUE} strokeWidth={0.014} />
+                <g className="pointer-events-none opacity-0 group-hover/spot:opacity-100 group-focus-visible/spot:opacity-100">
+                  <Label x={cx} y={cy - 0.1} fill={BLUE}>
+                    {label}
+                  </Label>
+                </g>
+              </g>
+            )
+          })}
+        </g>
+      ))}
+    </g>
   )
 }
 
@@ -167,7 +471,7 @@ function Views(car: CarProps) {
 
 /** Fixed: lines sit half a wheel off the axle, so the default front wheel fills one square. */
 function Grid() {
-  const xs = Array.from({ length: 15 }, (_, i) => (i - 5.5) * U)
+  const xs = Array.from({ length: 16 }, (_, i) => (i - 3.5) * U)
   const ys = Array.from({ length: 8 }, (_, i) => (i - 3) * U)
   return (
     <g stroke="#dcdcdc" strokeWidth={0.005}>
@@ -245,7 +549,7 @@ function VDim({ a, b, at, left, ...m }: DimProps) {
   )
 }
 
-function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark> }) {
+function Measures({ g, base, marks, ends }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark>; ends: Ends }) {
   const p = g.params
   const d = base.params
   const h = g.hardpoints
@@ -262,129 +566,35 @@ function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; m
       <VDim a={0} b={p.rideHeight} at={col} value={p.rideHeight} base={d.rideHeight} red={marks.has('sill')} />
       <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} />
       <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} red={marks.has('cabin')} />
-      <VDim a={0} b={h.height} at={front - 1.15 * U} left value={h.height} base={base.hardpoints.height} />
-      {[FRONT_X, REAR_X].map((x) => (
-        <g key={x}>
-          <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={LOWER_GROUND + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" red={marks.has('cabinWidth')} />
-          <HDim a={x - p.width / 2} b={x + p.width / 2} at={LOWER_GROUND + 0.36} value={p.width} base={d.width} unit=" wheels wide" red={marks.has('width')} />
+      <VDim a={0} b={h.height} at={Math.max(front - 1.15 * U, VIEW.x + 1.05 * U)} left value={h.height} base={base.hardpoints.height} />
+      {ends.map(({ x, ground }) => (
+        <g key={ground}>
+          <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={ground + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" red={marks.has('cabinWidth')} />
+          <HDim a={x - p.width / 2} b={x + p.width / 2} at={ground + 0.36} value={p.width} base={d.width} unit=" wheels wide" red={marks.has('width')} />
         </g>
       ))}
-      <Label x={0} y={-p.wheelDiameter / 2 + 0.025}>
+      {/* Under the wheel's own anchor */}
+      <Label x={0} y={-p.wheelDiameter / 2 + 0.135}>
         <Measure value={p.wheelDiameter} base={d.wheelDiameter} />
       </Label>
     </g>
   )
 }
 
-/** Min and max of the control in use, where they land on the car. */
-function LimitGuides({ g, active, limits }: { g: CoupeGeometry; active: ControlKey; limits: AppLimits }) {
-  const [lo, hi] = limits[active]
-  const p = g.params
-  const line = { stroke: BLUE, strokeWidth: 0.012, strokeDasharray: '0.05 0.03', fill: 'none' } as const
-  const name = ['min', 'max']
-
-  if (!isSize(active)) {
-    const parts = active === 'corners' ? null : active === 'cut' ? ['roof', 'tail'] : [active as string]
-    const w = warp(p)
-    const ends = [
-      { x: FRONT_X, art: FRONT },
-      { x: REAR_X, art: REAR },
-    ]
-    return (
-      <>
-      {active === 'corners' &&
-        ends.map(({ x, art }) =>
-          [lo, hi].map((v, i) => {
-            const half = <path {...line} d={mapPath(cornered(art.body, v), w.z, w.y)} />
-            return (
-              <g key={`${x}-${name[i]}`} transform={`translate(${x} ${LOWER_GROUND})`}>
-                {half}
-                <g transform="scale(-1 1)">{half}</g>
-              </g>
-            )
-          }),
-        )}
-      <g transform={`translate(${-p.frontOverhang} 0)`}>
-        {[lo, hi].map((v, i) => {
-          const segments = buildCoupe(p, { ...g.lines, [active as LineKey]: v }).parts.filter((x) => !parts || parts.includes(x.part)).flatMap((x) => x.segments)
-          return <path key={name[i]} {...line} d={`M ${pt(segments[0].p0)} ${segments.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')}`} />
-        })}
-      </g>
-      </>
-    )
-  }
-
-  const ends = [unitsToM(lo), unitsToM(hi)]
-  const text = [lo, hi].map((v, i) => `${name[i]} ${formatUnits(v)}`)
-  // Upright guides: labels on two rows, so close limits stay readable.
-  const upright = (xs: number[], ground: number, top: number, labelled = true) =>
-    xs.map((x, i) => (
-      <g key={`${x}-${i}`}>
-        <path {...line} d={`M ${n(x)},${n(ground)} L ${n(x)},${n(ground - top - i * 0.1)}`} />
-        {labelled && (
-          <Label x={x} y={ground - top - i * 0.1 - 0.03} fill={BLUE}>
-            {text[i]}
-          </Label>
-        )}
-      </g>
-    ))
-  // Level guides: min label under its line, max label above.
-  const level = (ys: number[]) =>
-    ys.map((y, i) => (
-      <g key={name[i]}>
-        <path {...line} d={`M ${n(VIEW.x + 0.08)},${n(-y)} L ${n(p.wheelbase + p.rearOverhang + 0.95 * U)},${n(-y)}`} />
-        <Label x={VIEW.x + 0.08} y={-y + (i === 0 ? 0.085 : -0.03)} anchor="start" fill={BLUE}>
-          {text[i]}
-        </Label>
-      </g>
-    ))
-  const above = g.hardpoints.height + 0.16
-
-  switch (active) {
-    case 'frontOverhang':
-      return <g>{upright(ends.map((v) => -v), 0, above)}</g>
-    case 'wheelbase':
-      return <g>{upright(ends, 0, above)}</g>
-    case 'rearOverhang':
-      return <g>{upright(ends.map((v) => p.wheelbase + v), 0, above)}</g>
-    case 'rideHeight':
-      return <g>{level(ends)}</g>
-    case 'bodyHeight':
-      return <g>{level(ends.map((v) => p.rideHeight + v))}</g>
-    case 'cabinHeight':
-      return <g>{level(ends.map((v) => p.rideHeight + p.bodyHeight + v))}</g>
-    case 'wheelDiameter':
-      return (
-        <g>
-          {level(ends)}
-          {ends.flatMap((v) => [0, p.wheelbase].map((x) => <circle key={`${v}-${x}`} cx={x} cy={-v / 2} r={v / 2} {...line} />))}
-        </g>
-      )
-    case 'width':
-    case 'cabinWidth':
-      return (
-        <g>
-          {[FRONT_X, REAR_X].map((x) => (
-            <g key={x}>
-              {upright(ends.map((v) => x + v / 2), LOWER_GROUND, above)}
-              {upright(ends.map((v) => x - v / 2), LOWER_GROUND, above, false)}
-            </g>
-          ))}
-        </g>
-      )
-  }
-}
-
 function Hardpoints({ g }: { g: CoupeGeometry }) {
   const h = g.hardpoints
   const points: [string, Point, number, number, 'start' | 'middle' | 'end'][] = [
+    ['front chin', g.car.points.frontChin, -0.08, 0.03, 'end'],
     ['front bumper', h.frontBumper, -0.05, 0.02, 'end'],
     ['hood front', h.hoodFront, -0.02, -0.06, 'end'],
-    ['cowl', h.cowl, -0.02, -0.06, 'end'],
+    ['windshield base', h.cowl, -0.02, -0.06, 'end'],
     ['roof start', h.roofStart, -0.03, -0.06, 'end'],
     ['roof end', h.roofEnd, 0.03, -0.06, 'start'],
-    ['tail top', h.tailTop, 0.02, -0.06, 'middle'],
+    ['trunk start', g.car.points.deckStart, 0, -0.06, 'middle'],
+    ['tail top', h.tailTop, 0.05, -0.04, 'start'],
+    ['tail cut', g.car.points.tailCut, 0.09, 0.03, 'start'],
     ['rear bumper', h.rearBumper, 0.05, 0.02, 'start'],
+    ['rear chin', g.car.points.rearChin, 0.08, 0.03, 'start'],
   ]
   return (
     <g transform={`translate(${-h.frontAxleX} 0)`}>
@@ -407,6 +617,7 @@ function Hardpoints({ g }: { g: CoupeGeometry }) {
 export interface Layers {
   grid: boolean
   base: boolean
+  lines: boolean
   hardpoints: boolean
   measures: boolean
 }
@@ -418,33 +629,37 @@ interface DrawingProps {
   base: CoupeGeometry
   marks: ReadonlySet<Mark>
   show: Layers
-  limits: AppLimits
-  /** The control in use: only its limits are drawn. */
-  active: ControlKey
+  /** The anchor whose sliders are open. */
+  anchor: AnchorKey | null
+  /** A point was clicked, or an arrow key used one of its sliders: they should open. */
+  onPick: (anchor: AnchorKey, control?: ControlKey) => void
+  /** An arrow key moved a point one step of this slider. */
+  onNudge: (k: ControlKey, way: 1 | -1) => void
 }
 
-export function CoupeDrawing({ g, base, marks, show, limits, active }: DrawingProps) {
+export function CoupeDrawing({ g, base, marks, show, anchor, onPick, onNudge }: DrawingProps) {
+  const ends = endsAt(g.params)
   return (
     <svg
       viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`}
       className="block h-auto w-full"
-      role="img"
-      aria-label="Coupe technical drawing: side, front and rear views, with the default car in blue behind"
+      role="group"
+      aria-label="Coupe technical drawing: side, top, front and rear views, with the default car in blue behind"
     >
       {show.grid && <Grid />}
       <g stroke={INK} strokeWidth={0.01}>
         <line x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={0} y2={0} />
-        <line x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={LOWER_GROUND} y2={LOWER_GROUND} />
+        <line x1={ends[1].x - g.params.width / 2 - 0.12} x2={ends[1].x + g.params.width / 2 + 0.12} y1={REAR_GROUND} y2={REAR_GROUND} />
       </g>
       {show.base && (
-        <Views g={base} marks={NO_MARKS} ink={BLUE} ghost />
+        <Views g={base} ends={ends} marks={NO_MARKS} ink={BLUE} ghost />
       )}
-      <Views g={g} marks={marks} ink={INK} />
+      <Views g={g} ends={ends} marks={marks} ink={INK} lines={show.lines} />
       {show.measures && (
-        <Measures g={g} base={base} marks={marks} />
+        <Measures g={g} base={base} marks={marks} ends={ends} />
       )}
-      <LimitGuides g={g} active={active} limits={limits} />
       {show.hardpoints && <Hardpoints g={g} />}
+      <Spots g={g} ends={ends} active={anchor} onPick={onPick} onNudge={onNudge} />
     </svg>
   )
 }
