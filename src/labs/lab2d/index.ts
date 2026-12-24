@@ -20,3 +20,6 @@ export {
 export { build, toCoreHardpoints, uniqueness, type ArchetypeId, type Check, type Geometry, type Hardpoints, type LabHardpoints, type Params, type Shape } from './model'
 export { DEFAULT_LINES, type CoupeParams, type LineKey, type LinePart, type Lines } from './coupe'
 export { coupeViews, type CoupeViews, type HalfPoint, type ProfilePoint, type SideShape, type Split } from './views'
+export { CAR_LINES, CAR_SIZES, POINT_KEYS, isCar, type Car, type CarLine, type CarPoint, type CarSize, type PointKey } from './car'
+export { checkArchetype } from './checkArchetype'
+export { COUPE_UNITS, coupeCar, coupeParams, paramsFromUnits } from './coupe'

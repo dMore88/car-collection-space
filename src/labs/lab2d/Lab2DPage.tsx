@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BOX_MAX_M, SCALE, UNIT_M, mToScaleCm, mToUnits, unitsToM } from '../../core'
+import { BOX_MAX_M, SCALE, mToScaleCm, mToUnits, unitsToM } from '../../core'
 import { DEFAULT_LIMITS, exportLimits, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
@@ -18,7 +18,7 @@ import {
   type Mark,
 } from './coupe'
 import { formatUnits } from './format'
-import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, toCoreHardpoints, uniqueness } from './index'
+import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from './index'
 
 // 2D Shape Lab: one base drawing per archetype. Sliders stretch it in wheel
 // steps, line controls bend it, and any broken rule turns its part red.
@@ -187,20 +187,11 @@ export function Lab2DPage() {
   const json = useMemo(
     () =>
       JSON.stringify(
-        roundDeep({
-          archetype: 'coupe',
-          signature: ARCHETYPES.coupe.signature,
-          units: { meters: true, wheelUnitM: UNIT_M, scale: `1:${SCALE}` },
-          wheels: units,
-          lines,
-          preset: { id: 'coupe', hardpoints: toCoreHardpoints(h), width: h.width },
-          cabinWidthM: g.params.cabinWidth,
-          appLimits: exportLimits(limits),
-        }),
+        roundDeep({ car: g.car, appLimits: exportLimits(limits) }),
         null,
         2,
       ),
-    [g, h, limits, lines, units],
+    [g, limits],
   )
   const sw = swept?.lines === lines ? swept.r : null
   const sizes: [string, number][] = [
