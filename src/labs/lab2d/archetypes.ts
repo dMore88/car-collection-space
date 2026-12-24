@@ -7,7 +7,6 @@ import {
   build,
   commonChecks,
   deg,
-  sweepViolation,
   outlineY,
   pct,
   type ArchetypeDef,
@@ -18,42 +17,23 @@ import {
   type Params,
   type Shape,
 } from './model'
-import { type ArchetypePreset } from './coreShim'
+import { BOX_MAX_M, unitsToM, type ArchetypePreset } from '../../core'
+import { buildCoupe, coupeChecks, COUPE_SHAPE, COUPE_UNITS, paramsFromUnits, type Lines } from './coupe'
 import { REFERENCES } from './references'
 
 const C = true // corner
 const S = false // smooth
 
+// The coupe is drawn, not averaged: see coupe.ts. Its references only serve the
+// "not a copy" comparison.
 const coupe: ArchetypeDef = {
   id: 'coupe',
   name: 'Coupe',
-  signature: 'Roofline sweeps into the tail in one smooth curve',
-  defaultWidth: 1.85,
-  styleParams: { wheelDiameter: 1.06, frontOverhang: 0.92, rearOverhang: 0.92, cabinHeight: 0.94, rideHeight: 0.9 },
-  // Push the sweep: roof peak a touch forward, tail a touch lower.
-  styleShape: (s) => ({ ...s, roofEnd: s.roofEnd - 0.04, tail: { ...s.tail, v: s.tail.v - 0.05 } }),
-  nodes: (s) => [
-    { u: 0.04, v: 0, corner: C },
-    { u: 0, v: s.nose, corner: S },
-    { ...s.hood, corner: S },
-    { ...s.cowl, corner: C },
-    { u: s.roofStart, v: 2, corner: S },
-    { u: s.roofEnd, v: 2, corner: S },
-    { ...s.tail, corner: C },
-    { u: 3, v: s.rear, corner: S },
-    { u: 2.96, v: 0, corner: C },
-  ],
-  checks: (g) => {
-    const h = g.hardpoints
-    const slope = deg(Math.atan2(h.roofEnd.y - h.tailTop.y, h.tailTop.x - h.roofEnd.x))
-    const notch = sweepViolation(g.samples, h.roofEnd, h.tailTop)
-    const cabin = (h.height - h.beltline) / h.height
-    return [
-      { kind: 'signature', label: 'Roof → tail is one curve (no notch, no deck step)', pass: notch <= 0.005, value: notch <= 0.005 ? 'one sweep' : `${Math.round(notch * 1000)} mm notch` },
-      { kind: 'signature', label: 'Fastback slope 8°–30°', pass: slope >= 8 && slope <= 30, value: `${slope.toFixed(0)}°` },
-      { kind: 'signature', label: 'Low cabin (≤ 42% of height)', pass: cabin <= 0.42, value: pct(cabin) },
-    ]
-  },
+  signature: 'Roofline sweeps into the tail in one line',
+  defaultWidth: unitsToM(COUPE_UNITS.width),
+  base: { shape: COUPE_SHAPE, params: paramsFromUnits(COUPE_UNITS) },
+  draw: buildCoupe,
+  checks: (g) => coupeChecks(g, BOX_MAX_M),
 }
 
 const muscle: ArchetypeDef = {
@@ -139,20 +119,19 @@ export const ARCHETYPE_IDS: ArchetypeId[] = ['coupe', 'muscle', 'suv']
 
 export interface Preset {
   id: ArchetypeId
-  /** Averaged references, before stylization. */
-  average: { shape: Shape; params: Params }
-  /** The archetype's line (stylized) and default proportions. */
+  /** The archetype's line and default proportions. */
   shape: Shape
   params: Params
 }
 
 function makePreset(def: ArchetypeDef): Preset {
+  if (def.base) return { id: def.id, ...def.base }
   const refs = REFERENCES[def.id]
   const avgShape = averageShape(refs)
   const avgParams = averageParams(refs, def.defaultWidth)
   const params = { ...avgParams }
-  for (const [k, f] of Object.entries(def.styleParams) as [keyof Params, number][]) params[k] = avgParams[k] * f
-  return { id: def.id, average: { shape: avgShape, params: avgParams }, shape: def.styleShape(avgShape), params }
+  for (const [k, f] of Object.entries(def.styleParams ?? {}) as [keyof Params, number][]) params[k] = avgParams[k] * f
+  return { id: def.id, shape: def.styleShape?.(avgShape) ?? avgShape, params }
 }
 
 export const PRESETS: Record<ArchetypeId, Preset> = {
@@ -161,12 +140,15 @@ export const PRESETS: Record<ArchetypeId, Preset> = {
   suv: makePreset(suv),
 }
 
-export function geometry(id: ArchetypeId, params: Params = PRESETS[id].params): Geometry {
+export function geometry(id: ArchetypeId, params: Params = PRESETS[id].params, lines?: Lines): Geometry {
+  const { draw } = ARCHETYPES[id]
+  if (draw) return draw(params, lines)
   return build(ARCHETYPES[id], PRESETS[id].shape, params)
 }
 
 export function runChecks(id: ArchetypeId, g: Geometry) {
-  return [...ARCHETYPES[id].checks(g), ...commonChecks(g)]
+  const own = ARCHETYPES[id].checks(g)
+  return ARCHETYPES[id].draw ? own : [...own, ...commonChecks(g)] // a drawn archetype brings its full list
 }
 
 /** For the 3D Lab: an archetype's hardpoints in real meters, for any proportions. */
@@ -190,7 +172,7 @@ export interface Range {
   max: number
 }
 
-export function sweep(id: ArchetypeId, base: Params, ranges: Range[], steps = 3) {
+export function sweep(id: ArchetypeId, base: Params, ranges: Range[], steps = 3, lines?: Lines) {
   const combos: Params[] = [{ ...base }]
   for (const r of ranges) {
     const next: Params[] = []
@@ -204,7 +186,7 @@ export function sweep(id: ArchetypeId, base: Params, ranges: Range[], steps = 3)
   let fits = 0
   const failing: Params[] = []
   for (const p of combos) {
-    const checks = runChecks(id, geometry(id, p))
+    const checks = runChecks(id, geometry(id, p, lines))
     let sigOk = true
     let wheelOk = true
     let fitOk = true
@@ -226,28 +208,6 @@ export function sweep(id: ArchetypeId, base: Params, ranges: Range[], steps = 3)
 
 // ── Limits: where does the line hold? ────────────────────────────────────
 
-/** Free exploration range per slider, in wheel units (1 unit = 0.63 m). */
-export const EXPLORE_UNITS: Record<keyof Params, [number, number]> = {
-  wheelbase: [2.5, 6],
-  frontOverhang: [0.6, 2.2],
-  rearOverhang: [0.6, 2.4],
-  rideHeight: [0.1, 0.7],
-  bodyHeight: [0.8, 2.2],
-  cabinHeight: [0.4, 1.4],
-  width: [2.4, 3.6],
-  wheelDiameter: [0.85, 1.4],
-}
-
-/** The signature line holds. Wheel fit and box fit are limits for the 3D Lab, not the line. */
-export function lineHolds(id: ArchetypeId, p: Params) {
-  return runChecks(id, geometry(id, p)).every((c) => c.pass || c.kind !== 'signature')
-}
-
-/** Scan one slider with the others fixed: does the line hold at each step? */
-export function holdBand(id: ArchetypeId, p: Params, key: keyof Params, min: number, max: number, n = 48) {
-  return Array.from({ length: n }, (_, i) => lineHolds(id, { ...p, [key]: min + ((max - min) * i) / (n - 1) }))
-}
-
 /**
  * Lab limits, wheel units: inside these the signature line holds for every
  * combination (3 steps per slider, all 2187 combinations, checked by the Lab's
@@ -256,8 +216,8 @@ export function holdBand(id: ArchetypeId, p: Params, key: keyof Params, min: num
  */
 export const LAB_LIMITS_UNITS: Record<ArchetypeId, Record<keyof Params, [number, number]>> = {
   coupe: {
-    wheelbase: [3.4, 4.8], frontOverhang: [1, 1.8], rearOverhang: [1, 1.7], rideHeight: [0.12, 0.4],
-    bodyHeight: [1.1, 1.5], cabinHeight: [0.52, 0.8], width: [2.6, 3.4], wheelDiameter: [0.9, 1.34],
+    wheelbase: [3.4, 4.5], frontOverhang: [1, 1.6], rearOverhang: [1, 1.5], rideHeight: [0.15, 0.4],
+    bodyHeight: [1.1, 1.4], cabinHeight: [0.5, 0.75], width: [2.4, 3.2], wheelDiameter: [0.9, 1.3],
   },
   muscle: {
     wheelbase: [4, 5], frontOverhang: [1.1, 1.8], rearOverhang: [1.1, 1.8], rideHeight: [0.12, 0.4],

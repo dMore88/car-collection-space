@@ -1,11 +1,10 @@
 // Side-view references: 8 real cars per archetype, from different makers and eras.
-// Used only to average hardpoints; no single car survives the average, and none
-// of these names ever reach the app.
+// Muscle and SUV average them; the coupe is drawn and only compared against them.
+// None of these names ever reach the app.
 //
-// Source quality: length, wheelbase, height are published spec values (rounded).
-// Overhangs, beltline, ground clearance and the hardpoint positions are estimated
-// from side-view photos, roughly ±5 cm. Good enough to find the archetype's
-// proportions; refine per car if a line looks off.
+// Source quality: UNVERIFIED. Every number here was written from memory, not taken
+// from spec sheets or measured on photos. Good enough for rough proportions;
+// replace with real specs and traced side views before relying on them.
 //
 // All values in real meters, side view, car facing left:
 //   x from the front bumper (0) to the rear bumper (L), y from the ground.
