@@ -20,7 +20,7 @@ export type LineKey = LinePart | 'cut' | 'corners'
 /**
  * 0 = straight, 10 = curved; the drawing is 5. Every step bends the same way, out
  * from the straight line. `cut` is the notch under the tail lip (0 none, 10 deep),
- * `corners` goes from sharp to rounded.
+ * `corners` goes from sharp to rounded, in all three views.
  */
 export type Lines = Record<LineKey, number>
 export const LINE_MAX = 10
@@ -32,7 +32,7 @@ export const LINE_PARTS: { key: LinePart; label: string }[] = [
   { key: 'roof', label: 'Roof to tail' },
   { key: 'tail', label: 'Tail' },
 ]
-export const DEFAULT_LINES: Lines = { nose: 5, hood: 5, windshield: 5, roof: 5, tail: 5, cut: 5, corners: 0 }
+export const DEFAULT_LINES: Lines = { nose: 5, hood: 5, windshield: 5, roof: 5, tail: 5, cut: 5, corners: 5 }
 
 /** Default proportions in wheel units: the default wheel is exactly one unit. */
 export const COUPE_UNITS: Record<keyof CoupeParams, number> = {
@@ -284,7 +284,16 @@ function rawParts(lines: Lines, w: Warp): OutlinePart[] {
   return parts
 }
 
-const CORNER_M = { sharp: 0.018, rounded: 0.11 }
+/** Corner radius of the side outline: sharp (0), the drawing (5 and up). */
+const CORNER_M = [0.003, 0.018, 0.018] as const
+/** Past the drawing the whole outline softens, over this reach at step 10. */
+const SOFTEN_M = [0, 0, 0.075] as const
+
+/** Any value drawn at 0, 5 and 10, read at a step in between. */
+export function between([sharp, drawn, rounded]: readonly [number, number, number], step: number) {
+  const v = step / (LINE_MAX / 2)
+  return v < 1 ? sharp + (drawn - sharp) * v : drawn + (rounded - drawn) * (v - 1)
+}
 
 /** Rounds every corner between segments; smooth joints pass through untouched. */
 function roundCorners(parts: OutlinePart[], radius: number): OutlinePart[] {
@@ -316,6 +325,71 @@ function roundCorners(parts: OutlinePart[], radius: number): OutlinePart[] {
     flat[i + 1] = { part: next.part, s: rest }
   }
   return out
+}
+
+/** The same line with evenly spaced points, both ends kept. */
+function evenly(pts: Point[], spacing: number): Point[] {
+  const along = [0]
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + gap(pts[i - 1], pts[i]))
+  const total = along[along.length - 1]
+  const count = Math.max(1, Math.round(total / spacing))
+  let i = 1
+  return Array.from({ length: count + 1 }, (_, k) => {
+    if (k === 0) return pts[0]
+    if (k === count) return pts[pts.length - 1]
+    const at = (total * k) / count
+    while (along[i] < at) i++
+    return lerp(pts[i - 1], pts[i], (at - along[i - 1]) / (along[i] - along[i - 1] || 1))
+  })
+}
+
+/**
+ * Softens the outline by averaging each point with its neighbors. Unlike a corner
+ * radius, it also rounds corners that sit on very short edges, as the bumpers do.
+ */
+function soften(parts: OutlinePart[], reach: number): OutlinePart[] {
+  const pts: Point[] = []
+  const ends = parts.map((p) => {
+    for (const q of evenly(sample([p], 16), 0.015).slice(pts.length ? 1 : 0)) pts.push(q)
+    return pts.length - 1
+  })
+  const along = [0]
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + gap(pts[i - 1], pts[i]))
+  const total = along[along.length - 1]
+  const soft = pts.map((p, i) => {
+    const r = Math.min(reach, along[i] / 2.5, (total - along[i]) / 2.5) // the two ends stay put
+    if (r < 1e-4) return p
+    let [x, y, sum] = [0, 0, 0]
+    const add = (j: number) => {
+      const d = (along[j] - along[i]) / r
+      const w = Math.exp((-d * d) / 2) * (along[Math.min(j + 1, pts.length - 1)] - along[Math.max(j - 1, 0)])
+      x += pts[j].x * w
+      y += pts[j].y * w
+      sum += w
+    }
+    for (let j = i; j >= 0 && along[i] - along[j] <= 2.5 * r; j--) add(j)
+    for (let j = i + 1; j < pts.length && along[j] - along[i] <= 2.5 * r; j++) add(j)
+    return { x: x / sum, y: y / sum }
+  })
+  return parts.map(({ part }, k) => {
+    const run = soft.slice(k ? ends[k - 1] : 0, ends[k] + 1)
+    return { part, segments: run.slice(1).map((q, i) => ({ p0: run[i], c1: lerp(run[i], q, 1 / 3), c2: lerp(run[i], q, 2 / 3), p1: q })) }
+  })
+}
+
+/** Adds the start of the sill at both ends, so the lower bumper corners soften too. */
+function withSill(parts: OutlinePart[], p: CoupeParams): OutlinePart[] {
+  const r = p.wheelDiameter / 2 + ARCH_GAP
+  const arch = Math.sqrt(Math.max(0, r * r - (p.rideHeight - p.wheelDiameter / 2) ** 2))
+  const line = (a: Point, b: Point): Bezier => ({ p0: a, c1: lerp(a, b, 1 / 3), c2: lerp(a, b, 2 / 3), p1: b })
+  const first = parts[0].segments[0].p0
+  const last = parts[parts.length - 1].segments.at(-1)!.p1
+  const front = lerp(first, { x: p.frontOverhang - arch, y: p.rideHeight }, 0.8)
+  const rear = lerp(last, { x: p.frontOverhang + p.wheelbase + arch, y: p.rideHeight }, 0.8)
+  return parts.map((q, i) => ({
+    part: q.part,
+    segments: [...(i === 0 ? [line(front, first)] : []), ...q.segments, ...(i === parts.length - 1 ? [line(last, rear)] : [])],
+  }))
 }
 
 function sample(parts: OutlinePart[], n = 24): Point[] {
@@ -392,7 +466,9 @@ export function buildCoupe(params: Params & { cabinWidth?: number }, lines: Line
   const w = warp(p)
   const at = ([x, y]: XY): Point => ({ x: w.x(x), y: w.y(y) })
   const raw = rawParts(lines, w)
-  const parts = roundCorners(raw, CORNER_M.sharp + (CORNER_M.rounded - CORNER_M.sharp) * (lines.corners / LINE_MAX))
+  const drawn = roundCorners(raw, between(CORNER_M, lines.corners))
+  const reach = between(SOFTEN_M, lines.corners)
+  const parts = reach > 0 ? soften(withSill(drawn, p), reach) : drawn
   const length = p.frontOverhang + p.wheelbase + p.rearOverhang
   const hardpoints: LabHardpoints = {
     frontBumper: at(NOSE),

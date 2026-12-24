@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BOX_MAX_M, UNIT_M, bodyLength, unitsToM } from '../../core'
 import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, LINE_MAX, LINE_PARTS, buildCoupe, coupeChecks, paramsFromUnits, settle, warp, type Lines } from './coupe'
+import { FRONT, REAR, cornered } from './endViews'
 import { DEFAULT_LIMITS, isSize, readLimits, type ControlKey } from './appLimits'
 import { ARCHETYPE_IDS, ARCHETYPE_PRESETS, ARCHETYPES, PRESETS, geometry, labRanges, runChecks, sweep, uniqueness } from './index'
 import { outlineY } from './model'
@@ -164,5 +165,38 @@ describe('coupe drawing', () => {
     expect(l.wheelbase).toEqual([3.5, 4.2])
     expect(l).toMatchObject({ width: DEFAULT_LIMITS.width, roof: DEFAULT_LIMITS.roof, cut: DEFAULT_LIMITS.cut })
     expect(readLimits('nope')).toEqual(DEFAULT_LIMITS)
+  })
+  it('corners: 5 is the drawing, 0 and 10 differ clearly in the front and rear views', () => {
+    const nums = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number)
+    const commands = (d: string) => d.replace(/[^A-Z]/g, '')
+    for (const art of [FRONT, REAR])
+      for (const shape of [art.body, art.glass]) {
+        expect(new Set(shape.map(commands)).size).toBe(1)
+        expect(nums(cornered(shape, 5))).toEqual(nums(shape[1]))
+        expect(nums(cornered(shape, 0))).toEqual(nums(shape[0]))
+        expect(nums(cornered(shape, LINE_MAX))).toEqual(nums(shape[2]))
+        const far = nums(shape[0]).reduce((m, v, i) => Math.max(m, Math.abs(v - nums(shape[2])[i])), 0)
+        expect(far).toBeGreaterThan(5) // sheet cm
+      }
+    for (const art of [FRONT, REAR])
+      for (let c = 0; c <= LINE_MAX; c++) expect(Math.max(...nums(cornered(art.body, c)).filter((_, i) => i % 2 === 0))).toBeCloseTo(93) // width never changes
+  })
+  it('rounded corners soften the side view without gaps, inside the car length', () => {
+    const drawn = at({})
+    const g = at({}, { ...DEFAULT_LINES, corners: LINE_MAX })
+    const segs = g.parts.flatMap((p) => p.segments)
+    for (let i = 1; i < segs.length; i++) expect(segs[i].p0).toEqual(segs[i - 1].p1)
+    const turn = (list: typeof segs) => {
+      const dir = (s: (typeof segs)[number], end: boolean) => (end ? Math.atan2(s.p1.y - s.c2.y, s.p1.x - s.c2.x) : Math.atan2(s.c1.y - s.p0.y, s.c1.x - s.p0.x))
+      return list.slice(1).reduce((m, s, i) => {
+        const d = dir(s, false) - dir(list[i], true)
+        return Math.max(m, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))))
+      }, 0)
+    }
+    expect(turn(segs)).toBeLessThan(0.2) // radians per 1.5 cm: no visible kink
+    const xs = segs.map((s) => s.p1.x)
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(0)
+    expect(Math.min(...xs)).toBeLessThan(0.03)
+    expect(Math.max(...xs)).toBeGreaterThan(drawn.hardpoints.length - 0.03)
   })
 })

@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
 import { isSize, type AppLimits, type ControlKey } from './appLimits'
 import { buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
+import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { formatUnits } from './format'
 
 // Technical drawing of the coupe: side, front and rear at one scale, on a wheel
@@ -24,8 +25,8 @@ const n = (v: number) => v.toFixed(4)
 // ── Details, in sheet centimeters (see coupe.ts) ─────────────────────────
 
 const SIDE = {
+  door: 'M 171,98 C 165.6,80 164.6,56 167,34 Q 168,25 176,25 L 269,25 Q 280,25 286,34 L 298,54 Q 301,60 299.6,67 C 297,80 291,91 283,99.8',
   rest: [
-    'M 171,98 C 165.6,80 164.6,56 167,34 Q 168,25 176,25 L 269,25 Q 280,25 286,34 L 298,54 Q 301,60 299.6,67 C 297,80 291,91 283,99.8',
     'M 10.6,64 L 44,77.6 L 37,69 L 18,61.4 Z',
     'M 0,38 L 24,42 L 17,27.6 L 0,25.4 Z',
     'M 474,90 L 417,93 L 428,84.4 L 476,78 Z',
@@ -35,27 +36,6 @@ const SIDE = {
   ],
 }
 
-// Half views, drawn once and mirrored. Heights match the side view.
-const FRONT = {
-  body: 'M 0,135.2 C 18,135.2 30,134.4 38,131.6 C 43,129.8 46,127 49,122.6 L 65,98.4 C 72,95.6 79,91.6 84,86.4 Q 87,83 88.4,78 L 93,60 L 93,42 L 90.4,19.6 Q 90,16 86,16 L 0,16',
-  cabin: ['M 0,129 C 16,129 28,128.2 35,126 Q 39,124.6 41.4,121 L 56,98.4 C 38,95.8 18,95.2 0,95.2'],
-  rest: [
-    'M 62,95.4 L 45,67 L 0,64',
-    'M 50,64.6 L 87,77 L 88.6,71 L 59,61.4 Z',
-    'M 0,53 L 42,53 L 50,43 L 42,26.4 L 0,26.4',
-    'M 62,39 L 87,42 L 84,27.6 L 65,26.4 Z',
-  ],
-}
-const REAR = {
-  body: 'M 0,135.2 C 18,135.2 30,134.2 37,131.2 C 42,129 45,126 48,121.6 L 62,101.8 C 72,99.4 80,96 85.4,90.6 Q 88.4,87.4 89.6,82 L 93,64 L 93,44 L 89.4,19.6 Q 88.8,16 85,16 L 0,16',
-  cabin: ['M 0,128.6 C 16,128.6 26,127.8 33,125.4 Q 37,124 39.6,120.4 L 50,105.6 C 34,103.4 16,103 0,103'],
-  rest: [
-    'M 40,87.6 L 85.6,89.6 L 89.8,79.4 L 51,81.4 Z M 0,84.6 L 45,84.6',
-    'M 0,73 L 27,73 L 24,59 L 0,59',
-    'M 0,52 L 93,52 M 0,34 L 50,34 L 58,16',
-    'M 62,29 L 80,29 L 78,22.6 L 64,22.6 Z',
-  ],
-}
 const MIRROR_FOOT = 63.5 // where the mirror leaves the cabin
 const MIRROR = 'M 63.5,100.6 L 72,103 L 74,109.6 L 90,109.6 L 93.6,105 L 90,100.6 L 74,100 Z'
 const SHEET_CABIN_Y = 100
@@ -96,7 +76,8 @@ function SideView({ g, marks, ink, ghost }: CarProps) {
   const arc = (x: number) => `A ${n(R)} ${n(R)} 0 ${r > gc ? 1 : 0} 0 ${pt(at(x - dx))}`
   const curves = g.outline.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')
   const body = `M ${pt(first)} ${curves} L ${pt(at(h.rearAxleX + dx))} ${arc(h.rearAxleX)} L ${pt(at(h.frontAxleX + dx))} ${arc(h.frontAxleX)} Z`
-  const detail = (d: string) => mapPath(d, w.x, w.y)
+  const { corners } = g.lines
+  const window = roundPath(g.window.map((p) => [p.x, -p.y] as const), true, detailRadius(corners) / 100)
 
   const [sill, pillar] = [w.x(283), w.y(99.8)]
 
@@ -113,10 +94,11 @@ function SideView({ g, marks, ink, ghost }: CarProps) {
         <path d={body} />
       </clipPath>
       <g strokeWidth={fine} clipPath={`url(#${clip})`}>
+        <path d={mapPath(SIDE.door, w.x, w.y)} stroke={ink} />
         {SIDE.rest.map((d) => (
-          <path key={d} d={detail(d)} stroke={ink} />
+          <path key={d} d={mapPath(roundDetail(d, corners), w.x, w.y)} stroke={ink} />
         ))}
-        <path d={`M ${g.window.map(pt).join(' L ')} Z M ${pt(g.pillarTop)} L ${pt({ x: sill, y: pillar })}`} stroke={color('cabin')} />
+        <path d={`${window} M ${pt(g.pillarTop)} L ${pt({ x: sill, y: pillar })}`} stroke={color('cabin')} />
       </g>
       <g strokeWidth={bold}>
         <path stroke={color('sill')} d={`M ${pt(first)} L ${pt(at(h.frontAxleX - dx))} M ${pt(at(h.frontAxleX + dx))} L ${pt(at(h.rearAxleX - dx))} M ${pt(at(h.rearAxleX + dx))} L ${pt(last)}`} />
@@ -135,30 +117,37 @@ function SideView({ g, marks, ink, ghost }: CarProps) {
   )
 }
 
-function EndView({ g, marks, ink, ghost, art }: CarProps & { art: typeof FRONT }) {
+function EndView({ g, marks, ink, ghost, art }: CarProps & { art: EndArt }) {
+  const clip = useId()
+  const { corners } = g.lines
   const { bold, fine, strokeOpacity } = weights(ghost)
   const w: Warp = warp(g.params)
   const d = (path: string) => mapPath(path, w.z, w.y)
   // Mirrors keep their size and move with the cabin.
   const foot = w.z(MIRROR_FOOT, SHEET_CABIN_Y)
-  const mirror = mapPath(MIRROR, (z) => foot + (z - MIRROR_FOOT) * 0.0092, w.y)
+  const mirror = mapPath(roundDetail(MIRROR, corners), (z) => foot + (z - MIRROR_FOOT) * 0.0092, w.y)
   const outer = w.z(TIRE.outer, 0)
   const inner = outer - (TIRE.width / 70) * g.params.wheelDiameter
   const gc = n(-g.params.rideHeight)
+  const top = n(-w.y(tireTop(corners)))
+  const body = d(cornered(art.body, corners))
   const outline = marks.has('width') ? RED : ink
-  const tire = `M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${gc}`
+  const tire = `M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${top}`
   const half = (
     <>
-      {ghost && <path d={`${d(art.body)} Z ${tire} Z`} {...GHOST_FILL} />}
-      <path d={d(art.body)} strokeWidth={bold} stroke={outline} />
+      {ghost && <path d={`${body} Z ${tire} L ${n(outer)},${gc} Z`} {...GHOST_FILL} />}
       <path d={tire} strokeWidth={bold} stroke={marks.has('wheels') ? RED : ink} />
       <path d={mirror} stroke={ink} />
-      {art.rest.map((p) => (
-        <path key={p} d={d(p)} stroke={ink} />
-      ))}
-      {art.cabin.map((p) => (
-        <path key={p} d={d(p)} stroke={marks.has('cabin') || marks.has('cabinWidth') ? RED : ink} />
-      ))}
+      <clipPath id={clip}>
+        <path d={`${body} Z`} />
+      </clipPath>
+      <g clipPath={`url(#${clip})`}>
+        {art.rest.map((p) => (
+          <path key={p} d={d(roundDetail(p, corners))} stroke={ink} />
+        ))}
+        <path d={d(cornered(art.glass, corners))} stroke={marks.has('cabin') || marks.has('cabinWidth') ? RED : ink} />
+      </g>
+      <path d={body} strokeWidth={bold} stroke={outline} />
     </>
   )
   return (
@@ -305,13 +294,32 @@ function LimitGuides({ g, active, limits }: { g: CoupeGeometry; active: ControlK
 
   if (!isSize(active)) {
     const parts = active === 'corners' ? null : active === 'cut' ? ['roof', 'tail'] : [active as string]
+    const w = warp(p)
+    const ends = [
+      { x: FRONT_X, art: FRONT },
+      { x: REAR_X, art: REAR },
+    ]
     return (
+      <>
+      {active === 'corners' &&
+        ends.map(({ x, art }) =>
+          [lo, hi].map((v, i) => {
+            const half = <path {...line} d={mapPath(cornered(art.body, v), w.z, w.y)} />
+            return (
+              <g key={`${x}-${name[i]}`} transform={`translate(${x} ${LOWER_GROUND})`}>
+                {half}
+                <g transform="scale(-1 1)">{half}</g>
+              </g>
+            )
+          }),
+        )}
       <g transform={`translate(${-p.frontOverhang} 0)`}>
         {[lo, hi].map((v, i) => {
           const segments = buildCoupe(p, { ...g.lines, [active as LineKey]: v }).parts.filter((x) => !parts || parts.includes(x.part)).flatMap((x) => x.segments)
           return <path key={name[i]} {...line} d={`M ${pt(segments[0].p0)} ${segments.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')}`} />
         })}
       </g>
+      </>
     )
   }
 
@@ -410,7 +418,6 @@ export interface Layers {
   base: boolean
   hardpoints: boolean
   measures: boolean
-  limits: boolean
 }
 
 const NO_MARKS: ReadonlySet<Mark> = new Set()
@@ -422,7 +429,7 @@ interface DrawingProps {
   show: Layers
   limits: AppLimits
   /** The control in use: only its limits are drawn. */
-  active: ControlKey | null
+  active: ControlKey
 }
 
 export function CoupeDrawing({ g, base, marks, show, limits, active }: DrawingProps) {
@@ -445,9 +452,7 @@ export function CoupeDrawing({ g, base, marks, show, limits, active }: DrawingPr
       {show.measures && (
         <Measures g={g} base={base} marks={marks} />
       )}
-      {show.limits && active && (
-        <LimitGuides g={g} active={active} limits={limits} />
-      )}
+      <LimitGuides g={g} active={active} limits={limits} />
       {show.hardpoints && <Hardpoints g={g} />}
     </svg>
   )
