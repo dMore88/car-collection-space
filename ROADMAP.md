@@ -21,25 +21,26 @@ Milestone = release → git tag
 ## Backlog
 
 ### v0.1 Foundation
-- [ ] Scaffold React + Vite + TS + R3F
-- [ ] Deploy with PR previews
-- [ ] Empty scene: camera, orbit, ground
+- [x] Scaffold React + Vite + TS + R3F
+- [x] Deploy with PR previews
+- [x] Empty scene: camera, orbit, ground
 
 ### v0.2 Shapes
-- [ ] Measure spec: real meters, 1:64 scale, fixed 15" unit, 8 × 5 cm box, hardpoints, proportion parameters
-- [ ] Side-view references: 5–10 real cars per archetype
-- [ ] Average hardpoints → signature line per archetype
-- [ ] 2D Shape Lab: vector lines on the wheel grid + sliders
-- [ ] Coupe, Muscle, SUV presets
+- [x] Measure spec: real meters, 1:64 scale, fixed 15" unit, 8 × 5 cm box, hardpoints, proportion parameters
+- [x] 2D Shape Lab: vector lines on the wheel grid + sliders
+- [x] Coupe: drawing, rules, limits
+- [ ] Muscle: drawing, rules, limits (with the kick-up over the rear wheel)
+- [ ] SUV: drawing, rules, limits
 
 ### v0.3 Look
 - [ ] Style research: moodboard from the search terms in README
 - [ ] Pick the base style (scene, light, grain, type)
 - [ ] Blender pipeline: naming, sockets, shape keys, export
+- [ ] Coupe to 3D: body built from the drawn coupe
 - [ ] Coupe model (body + 1 rim + 1 tire), arches that adapt to wheel size
-- [ ] 3D Lab with free sliders
-- [ ] Export `limits.json` (clamped to the 8 × 5 cm box)
-- [ ] Show car size in cm at 1:64
+- [x] 3D Lab with free sliders
+- [x] Export `limits.json` (clamped to the 8 × 5 cm box)
+- [x] Show car size in cm at 1:64
 
 ### v0.4 Creator
 - [ ] Archetype picker (Clay)
@@ -74,3 +75,6 @@ Milestone = release → git tag
 - 2026-12-21: Archetype = signature line (fixed) + proportions + wheels
 - 2026-12-21: 1 unit = whole 15" wheel (~63 cm real), fixed; wheel size is a separate choice
 - 2026-12-21: Real measures in meters · true 1:64 scale · metric · 8 × 5 cm box limit
+- 2026-12-24: Archetypes are drawn, not averaged from real cars
+- 2026-12-24: Labs are internal: reached by URL, never linked from the app
+- 2026-12-24: Coupe goes to 3D before Muscle and SUV are drawn

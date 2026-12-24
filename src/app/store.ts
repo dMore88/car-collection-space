@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { STEPS, type ArchetypeId, type DressTab, type RenderStyle, type StepId } from './flow'
+import type { ArchetypeId } from '../core'
+import { STEPS, type DressTab, type RenderStyle, type StepId } from './flow'
 
 // UI state for the app route. The car's own parameters (proportions, wheels,
 // paint…) will join `draft` once src/core defines units and limits.

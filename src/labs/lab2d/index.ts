@@ -1,0 +1,20 @@
+// Public API of the 2D Shape Lab. The 3D Lab reads archetype presets from here:
+//   import { ARCHETYPE_PRESETS, hardpoints } from '../lab2d'
+//   ARCHETYPE_PRESETS              → ArchetypePreset[] (core shape, real meters)
+//   hardpoints('coupe', params)    → same line, other proportions
+export {
+  ARCHETYPE_PRESETS,
+  ARCHETYPE_IDS,
+  ARCHETYPES,
+  LAB_LIMITS_UNITS,
+  PRESETS,
+  geometry,
+  hardpoints,
+  labRanges,
+  runChecks,
+  sweep,
+  type Preset,
+  type Range,
+} from './archetypes'
+export { build, toCoreHardpoints, uniqueness, type ArchetypeId, type Check, type Geometry, type Hardpoints, type LabHardpoints, type Params, type Shape } from './model'
+export { DEFAULT_LINES, type CoupeParams, type LineKey, type LinePart, type Lines } from './coupe'
