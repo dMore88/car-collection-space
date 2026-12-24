@@ -259,6 +259,7 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
       name: 'Side view',
       box: [nose - pad, -h.height - pad, h.length + 2 * pad, h.height + pad],
       spots: [
+        { control: 'nose', label: 'Nose', at: at(g.car.points.frontChin) },
         { control: 'frontOverhang', label: 'Front overhang', at: at(h.frontBumper) },
         { control: 'hood', label: 'Hood', at: at(h.hoodFront) },
         { control: 'windshield', label: 'Windshield', at: at(h.cowl) },
@@ -266,6 +267,7 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
         { control: 'cabinHeight', label: 'Cabin height', at: at(h.roofEnd) },
         { control: 'cut', label: 'Tail cut', at: at(h.tailTop) },
         { control: 'rearOverhang', label: 'Rear overhang', at: at(h.rearBumper) },
+        { control: 'tail', label: 'Tail', at: at(g.car.points.rearChin) },
         { control: 'wheelDiameter', label: 'Wheel size', at: [[0, -p.wheelDiameter]] },
         { control: 'wheelbase', label: 'Wheelbase', at: [[p.wheelbase, -p.wheelDiameter / 2]] },
       ],
@@ -562,6 +564,7 @@ function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; act
 function Hardpoints({ g }: { g: CoupeGeometry }) {
   const h = g.hardpoints
   const points: [string, Point, number, number, 'start' | 'middle' | 'end'][] = [
+    ['front chin', g.car.points.frontChin, -0.08, 0.03, 'end'],
     ['front bumper', h.frontBumper, -0.05, 0.02, 'end'],
     ['hood front', h.hoodFront, -0.02, -0.06, 'end'],
     ['cowl', h.cowl, -0.02, -0.06, 'end'],
@@ -569,6 +572,7 @@ function Hardpoints({ g }: { g: CoupeGeometry }) {
     ['roof end', h.roofEnd, 0.03, -0.06, 'start'],
     ['tail top', h.tailTop, 0.02, -0.06, 'middle'],
     ['rear bumper', h.rearBumper, 0.05, 0.02, 'start'],
+    ['rear chin', g.car.points.rearChin, 0.08, 0.03, 'start'],
   ]
   return (
     <g transform={`translate(${-h.frontAxleX} 0)`}>
