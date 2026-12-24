@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
 import { isSize, type AppLimits, type ControlKey } from './appLimits'
-import { buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
+import { COUPE_UNITS, buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { formatUnits } from './format'
 
@@ -10,10 +10,12 @@ import { formatUnits } from './format'
 // around it. Real meters; screen y = −y, ground at 0.
 
 const U = UNIT_M
-const VIEW = { x: -2.95 * U, y: -3.1 * U, w: 13.15 * U, h: 7.9 * U }
+// The default car sits in the middle; the width leaves room for the longest one.
+const CENTER = ((COUPE_UNITS.wheelbase + COUPE_UNITS.rearOverhang - COUPE_UNITS.frontOverhang) / 2) * U
+const VIEW = { x: CENTER - 7.05 * U, y: -3.1 * U, w: 14.1 * U, h: 7.9 * U }
 const LOWER_GROUND = 4 * U // the front and rear views stand on a grid line too
-const FRONT_X = U
-const REAR_X = 6 * U
+const FRONT_X = CENTER - 2.5 * U
+const REAR_X = CENTER + 2.5 * U
 
 const INK = '#171717'
 const RED = '#dc2626'
@@ -178,7 +180,7 @@ function Views(car: CarProps) {
 
 /** Fixed: lines sit half a wheel off the axle, so the default front wheel fills one square. */
 function Grid() {
-  const xs = Array.from({ length: 13 }, (_, i) => (i - 2.5) * U)
+  const xs = Array.from({ length: 15 }, (_, i) => (i - 5.5) * U)
   const ys = Array.from({ length: 8 }, (_, i) => (i - 3) * U)
   return (
     <g stroke="#dcdcdc" strokeWidth={0.005}>
@@ -208,6 +210,8 @@ interface DimProps {
   base: number
   unit?: string
   red?: boolean
+  /** Upright measures only: put the text on the left. */
+  left?: boolean
 }
 
 /** "4.2 wheels (+0.2)": the measure, and in blue what changed against the default. */
@@ -242,12 +246,12 @@ function HDim({ a, b, at, ...m }: DimProps) {
     </g>
   )
 }
-function VDim({ a, b, at, ...m }: DimProps) {
+function VDim({ a, b, at, left, ...m }: DimProps) {
   const c = m.red ? RED : '#525252'
   return (
     <g>
       <path d={`M ${n(at)},${n(-a)} L ${n(at)},${n(-b)} M ${n(at - TICK)},${n(-a)} l ${2 * TICK},0 M ${n(at - TICK)},${n(-b)} l ${2 * TICK},0`} stroke={c} strokeWidth={0.007} />
-      <Label x={at + 0.05} y={-(a + b) / 2 + 0.025} anchor="start">
+      <Label x={at + (left ? -0.05 : 0.05)} y={-(a + b) / 2 + 0.025} anchor={left ? 'end' : 'start'}>
         <Measure {...m} />
       </Label>
     </g>
@@ -271,7 +275,7 @@ function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; m
       <VDim a={0} b={p.rideHeight} at={col} value={p.rideHeight} base={d.rideHeight} red={marks.has('sill')} />
       <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} />
       <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} red={marks.has('cabin')} />
-      <VDim a={0} b={h.height} at={col + 0.95 * U} value={h.height} base={base.hardpoints.height} />
+      <VDim a={0} b={h.height} at={front - 1.15 * U} left value={h.height} base={base.hardpoints.height} />
       {[FRONT_X, REAR_X].map((x) => (
         <g key={x}>
           <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={LOWER_GROUND + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" red={marks.has('cabinWidth')} />
