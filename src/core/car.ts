@@ -32,24 +32,48 @@ export type CarLine = (typeof CAR_LINES)[number]
 export const CAR_SIZES = ['frontAxleX', 'wheelbase', 'wheelDiameter', 'rideHeight', 'beltline', 'bodyWidth', 'cabinWidth'] as const
 export type CarSize = (typeof CAR_SIZES)[number]
 
+/**
+ * The top view, as three points of the body's edge: the nose corner, the narrowest
+ * point of the doors and the tail corner. The car is symmetrical, so one side is enough.
+ * The widest part is not stored: it is bodyWidth / 2.
+ */
+export const PLAN_KEYS = ['front', 'middle', 'rear'] as const
+export type PlanKey = (typeof PLAN_KEYS)[number]
+
+export interface PlanPoint {
+  /** Same x as the side view. */
+  x: number
+  /** Half width: distance from the center line. */
+  z: number
+  /** 0 = sharp corner, 10 = soft. */
+  round: number
+}
+
 export interface Car {
   schema: 2
   archetype: ArchetypeId
   points: Record<PointKey, CarPoint>
   lines: Record<CarLine, number>
   sizes: Record<CarSize, number>
-  /** Kept free for the top view: half widths along the car. Not used yet. */
-  plan?: unknown
+  /** Optional until every car has its top view drawn. */
+  plan?: Record<PlanKey, PlanPoint>
 }
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const step = (v: unknown) => finite(v) && v >= 0 && v <= 10
 
+const isPlan = (v: unknown) =>
+  record(v) &&
+  PLAN_KEYS.every((k) => {
+    const p = v[k]
+    return record(p) && finite(p.x) && finite(p.z) && p.z > 0 && step(p.round)
+  })
+
 /** True when every field is there and is a usable number. Says nothing about the shape. */
 export function isCar(v: unknown): v is Car {
   if (!record(v) || v.schema !== 2 || !['coupe', 'muscle', 'suv'].includes(v.archetype as string)) return false
-  const { points, lines, sizes } = v
+  const { points, lines, sizes, plan } = v
   return (
     record(points) && record(lines) && record(sizes) &&
     POINT_KEYS.every((k) => {
@@ -57,6 +81,7 @@ export function isCar(v: unknown): v is Car {
       return record(p) && finite(p.x) && finite(p.y) && step(p.round)
     }) &&
     CAR_LINES.every((k) => step(lines[k])) &&
-    CAR_SIZES.every((k) => finite(sizes[k]) && (sizes[k] as number) > 0)
+    CAR_SIZES.every((k) => finite(sizes[k]) && (sizes[k] as number) > 0) &&
+    (plan === undefined || isPlan(plan))
   )
 }
