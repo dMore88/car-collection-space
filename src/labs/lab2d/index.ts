@@ -23,5 +23,5 @@ export { DEFAULT_LINES, type CoupeParams, type LineKey, type LinePart, type Line
 export { coupeViews, type CoupeViews, type HalfPoint, type ProfilePoint, type SideShape, type Split } from './views'
 export { CAR_LINES, CAR_SIZES, PLAN_KEYS, POINT_KEYS, isCar, type Car, type CarLine, type CarPoint, type CarSize, type PlanKey, type PlanPoint, type PointKey } from './car'
 export { checkArchetype } from './checkArchetype'
-export { COUPE_UNITS, coupeCar, coupeParams, paramsFromUnits } from './coupe'
+export { COUPE_UNITS, POINT_RANGE, coupeCar, coupeParams, paramsFromUnits, type PointControl, type PointEdits } from './coupe'
 export { DEFAULT_TOP, coupePlan, coupeTopView, type Top, type TopKey, type TopPoint, type TopView } from './plan'

@@ -88,7 +88,7 @@ describe('the coupe from above', () => {
 
   it('the page draws the same line the 3D Lab reads', () => {
     const g = buildCoupe(params(), DEFAULT_LINES)
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'wheelbase', top: DEFAULT_TOP, onPick: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'wheelbase', preview: () => g, onPick: () => {} }))
     const { body, cabin, roof } = coupeTopView(g.car)
     for (const [name, line] of Object.entries({ body, cabin, roof })) {
       const d = html.match(new RegExp(`data-top="${name}" d="M ([^"]+)"`))![1]
@@ -100,9 +100,9 @@ describe('the coupe from above', () => {
 
   it('every view has its points, and only the one in use starts lit', () => {
     const g = buildCoupe(params(), DEFAULT_LINES)
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'middleRound', top: DEFAULT_TOP, onPick: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'middleRound', preview: () => g, onPick: () => {} }))
     const views = html.split(/aria-label="(?=[A-Z][a-z]+ view: points")/).slice(1)
-    expect(views.map((v) => [v.split(':')[0], v.match(/role="button"/g)!.length])).toEqual([['Side view', 11], ['Top view', 3], ['Front view', 2], ['Rear view', 2]])
+    expect(views.map((v) => [v.split(':')[0], v.match(/role="button"/g)!.length])).toEqual([['Side view', 13], ['Top view', 3], ['Front view', 2], ['Rear view', 2]])
     expect([...html.matchAll(/aria-label="([^"]+)" aria-pressed="true"/g)].map((m) => m[1])).toEqual(['Middle anchor'])
   })
 

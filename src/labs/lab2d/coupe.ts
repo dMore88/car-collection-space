@@ -342,8 +342,44 @@ function rawParts(car: Car, bent: ReturnType<typeof bentLines>): OutlinePart[] {
 
 // ── Sliders ↔ car ────────────────────────────────────────────────────────
 
+/**
+ * Moves of single points, on top of what the other sliders do. x and y in
+ * centimeters (back and up are positive), round from 0 to 10; a point without its
+ * own round follows the corners control. Three measures already have a slider and
+ * are left out: the bumpers' x (the overhangs) and the roof end's y (cabin height).
+ */
+export type PointControl =
+  | `${Exclude<PointKey, 'frontBumper' | 'rearBumper'>}:x`
+  | `${Exclude<PointKey, 'roofEnd'>}:y`
+  | `${PointKey}:round`
+export type PointEdits = Partial<Record<PointControl, number>>
+
+const CM: Record<PointKey, { x?: [number, number]; y?: [number, number] }> = {
+  frontChin: { x: [-6, 20], y: [0, 20] },
+  frontBumper: { y: [-20, 14] },
+  hoodFront: { x: [-20, 30], y: [-12, 14] },
+  cowl: { x: [-30, 30], y: [-10, 12] },
+  roofStart: { x: [-24, 24], y: [-14, 4] },
+  roofEnd: { x: [-30, 60] },
+  deckStart: { x: [-40, 30], y: [-10, 14] },
+  tailTop: { x: [-30, 14], y: [-14, 14] },
+  tailCut: { x: [-16, 16], y: [-8, 8] },
+  rearBumper: { y: [-24, 14] },
+  rearChin: { x: [-20, 10], y: [0, 20] },
+}
+/** Slider range per point control. */
+export const POINT_RANGE = Object.fromEntries(
+  POINT_KEYS.flatMap((k) => [
+    ...(['x', 'y'] as const).flatMap((axis) => {
+      const r = CM[k][axis]
+      return r ? [[`${k}:${axis}`, { min: r[0], max: r[1], step: 2 }]] : []
+    }),
+    [`${k}:round`, { min: 0, max: LINE_MAX, step: 1 }],
+  ]),
+) as Record<PointControl, { min: number; max: number; step: number }>
+
 /** Puts the car's points where the sliders and line controls say. */
-export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP): Car {
+export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits = {}): Car {
   const w = warp(p)
   const { nose, hood, windshield, roof, tail, cut, corners } = lines
   const drawn = Object.fromEntries(Object.entries(DRAWN).map(([k, [x, y]]) => [k, { x: w.x(x), y: w.y(y) }])) as Record<DrawnKey, Point>
@@ -354,10 +390,16 @@ export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top 
     deckStart: shift(bent.roof[1].p1, bent.lip[0].p1, Math.min(1, depth)), // the lip stays small; only the notch gets deeper
     tailCut: shift(bent.tail[0].p1, bent.notch, depth),
   }
+  const edit = (k: string) => (edits as Record<string, number | undefined>)[k]
+  const place = (k: PointKey): CarPoint => ({
+    x: spots[k].x + (edit(`${k}:x`) ?? 0) / 100,
+    y: spots[k].y + (edit(`${k}:y`) ?? 0) / 100,
+    round: edit(`${k}:round`) ?? corners,
+  })
   return {
     schema: 2,
     archetype: 'coupe',
-    points: Object.fromEntries(POINT_KEYS.map((k) => [k, { ...spots[k], round: corners }])) as Record<PointKey, CarPoint>,
+    points: Object.fromEntries(POINT_KEYS.map((k) => [k, place(k)])) as Record<PointKey, CarPoint>,
     lines: { nose, hood, windshield, roof, tail },
     sizes: {
       frontAxleX: p.frontOverhang,
@@ -390,10 +432,10 @@ export function coupeParams({ points, sizes }: Car): CoupeParams {
   }
 }
 
-/** The line controls of a car. Corners is the average, for what the points don't cover: front, rear and details. */
+/** The line controls of a car. Corners is what most points have, for what they don't cover: front, rear and details. */
 function coupeLines(car: Car, { tail, notch }: ReturnType<typeof bentLines>): Lines {
   const depth = dot(minus(car.points.tailCut, tail[0].p1), notch) / dot(notch, notch)
-  const corners = POINT_KEYS.reduce((sum, k) => sum + car.points[k].round, 0) / POINT_KEYS.length
+  const corners = POINT_KEYS.map((k) => car.points[k].round).sort((a, b) => a - b)[(POINT_KEYS.length - 1) / 2]
   return { ...car.lines, cut: Math.round(((depth * LINE_MAX) / 2) * 1e4) / 1e4, corners }
 }
 
@@ -600,8 +642,8 @@ function sideWindow(raw: OutlinePart[], w: Warp): { window: Point[]; pillarTop: 
 }
 
 /** Muscle and SUV have no cabin width; a coupe without one keeps the drawing's ratio. */
-export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP): CoupeGeometry =>
-  drawCoupe(coupeCar({ ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }, lines, top))
+export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits = {}): CoupeGeometry =>
+  drawCoupe(coupeCar({ ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }, lines, top, edits))
 
 /** Everything the page draws, read from the car alone. */
 export function drawCoupe(car: Car): CoupeGeometry {
@@ -678,6 +720,33 @@ function minAbove(samples: Point[], x0: number, x1: number) {
   return y
 }
 
+const PART_OF: Record<PointKey, LinePart> = {
+  frontChin: 'nose', frontBumper: 'nose', hoodFront: 'hood', cowl: 'windshield', roofStart: 'windshield', roofEnd: 'roof', deckStart: 'roof', tailTop: 'roof', tailCut: 'tail', rearBumper: 'tail', rearChin: 'tail',
+}
+
+/** Points that crossed another one: the outline goes front to back, up to the roof and down again. */
+export function crossedPoints({ points: p, sizes: s }: Car): PointKey[] {
+  const out = new Set<PointKey>()
+  const near = 1e-4 // JSON is rounded to this
+  const rising = (axis: 'x' | 'y', keys: PointKey[]) =>
+    keys.forEach((k, i) => {
+      if (i > 0 && p[k][axis] <= p[keys[i - 1]][axis]) out.add(k).add(keys[i - 1])
+    })
+  rising('x', ['frontBumper', 'hoodFront', 'cowl', 'roofStart', 'roofEnd', 'deckStart', 'tailTop'])
+  rising('y', ['frontChin', 'frontBumper', 'hoodFront', 'cowl', 'roofStart', 'roofEnd'])
+  rising('y', ['rearChin', 'rearBumper', 'tailCut', 'tailTop', 'deckStart', 'roofEnd'])
+  const r = s.wheelDiameter / 2
+  const arch = Math.sqrt(Math.max(0, (r + ARCH_GAP) ** 2 - (s.rideHeight - r) ** 2))
+  const rearAxle = s.frontAxleX + s.wheelbase
+  const back = p.rearBumper.x + near
+  if (Math.abs(p.frontBumper.x) > near) out.add('frontBumper') // x is measured from here
+  if (p.frontChin.x < -near || p.frontChin.x > s.frontAxleX - arch || p.frontChin.y < s.rideHeight - near) out.add('frontChin')
+  if (p.rearChin.x > back || p.rearChin.x < rearAxle + arch || p.rearChin.y < s.rideHeight - near) out.add('rearChin')
+  if (p.tailCut.x > back || p.tailCut.x < rearAxle) out.add('tailCut')
+  if (p.tailTop.x > back) out.add('tailTop')
+  return [...out]
+}
+
 export function coupeChecks(g: CoupeGeometry, box: { length: number; width: number }): CoupeCheck[] {
   const h = g.hardpoints
   const p = g.params
@@ -710,7 +779,13 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
   const gapWheels = p.wheelbase - p.wheelDiameter
   const need = minOverhang(p.wheelDiameter) - 1e-9
 
+  const crossed = crossedPoints(g.car)
   return [
+    {
+      kind: 'signature', label: 'Points are in order', marks: [...new Set(crossed.map((k) => PART_OF[k]))],
+      why: 'No point crosses the next one, and the bumpers stay clear of the wheel arches.',
+      pass: crossed.length === 0, value: crossed.length ? 'crossed' : 'yes',
+    },
     {
       kind: 'signature', label: 'Roof falls to the tail in one sweep', marks: ['roof'],
       why: 'This line is what makes it a coupe. A small lip is fine, a trunk step is not.',

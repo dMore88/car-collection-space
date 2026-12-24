@@ -1,11 +1,12 @@
 import { useId, type ReactNode } from 'react'
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
-import { isSize, isTop, type AppLimits, type ControlKey } from './appLimits'
-import { PLAN_KEYS, type PlanKey } from './car'
-import { buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
+import { isPoint, isSize, isTop, type AppLimits, type ControlKey } from './appLimits'
+import { PLAN_KEYS, POINT_KEYS, type PlanKey, type PointKey } from './car'
+import { warp, type CoupeGeometry, type Mark, type Warp } from './coupe'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { formatUnits } from './format'
-import { coupePlan, coupeTopView, tires, type Top, type TopPoint } from './plan'
+import { coupePlan, tires, type TopPoint } from './plan'
+import { POINT_NAME, POINT_PARTS, pointControls } from './points'
 import { endPath, mapPath, pt, sidePath } from './views'
 
 // Technical drawing of the coupe: side, top, front and rear at one scale, on a wheel
@@ -235,7 +236,9 @@ function Views({ ends, ...car }: CarProps & { ends: Ends }) {
 // ── Points to click ──────────────────────────────────────────────────────
 
 interface Spot {
-  control: ControlKey
+  /** The point is lit while one of these is in use; a click goes to the first. */
+  controls: ControlKey[]
+  point?: PointKey
   label: string
   /** Screen position. Mirrored views show the same point twice. */
   at: [x: number, y: number][]
@@ -249,7 +252,6 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
   const h = g.hardpoints
   const w = warp(p)
   const nose = -p.frontOverhang
-  const at = ({ x, y }: Point): [number, number][] => [[nose + x, -y]]
   const plan = g.car.plan ?? coupePlan(p)
   const pad = 0.12
   const half = p.width / 2
@@ -259,62 +261,51 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
       name: 'Side view',
       box: [nose - pad, -h.height - pad, h.length + 2 * pad, h.height + pad],
       spots: [
-        { control: 'nose', label: 'Nose', at: at(g.car.points.frontChin) },
-        { control: 'frontOverhang', label: 'Front overhang', at: at(h.frontBumper) },
-        { control: 'hood', label: 'Hood', at: at(h.hoodFront) },
-        { control: 'windshield', label: 'Windshield', at: at(h.cowl) },
-        { control: 'roof', label: 'Roof to tail', at: at(h.roofStart) },
-        { control: 'cabinHeight', label: 'Cabin height', at: at(h.roofEnd) },
-        { control: 'cut', label: 'Tail cut', at: at(h.tailTop) },
-        { control: 'rearOverhang', label: 'Rear overhang', at: at(h.rearBumper) },
-        { control: 'tail', label: 'Tail', at: at(g.car.points.rearChin) },
-        { control: 'wheelDiameter', label: 'Wheel size', at: [[0, -p.wheelDiameter]] },
-        { control: 'wheelbase', label: 'Wheelbase', at: [[p.wheelbase, -p.wheelDiameter / 2]] },
+        ...POINT_KEYS.map((k): Spot => ({ controls: pointControls(k), point: k, label: POINT_NAME[k], at: [[nose + g.car.points[k].x, -g.car.points[k].y]] })),
+        { controls: ['wheelDiameter'], label: 'Wheel size', at: [[0, -p.wheelDiameter]] },
+        { controls: ['wheelbase'], label: 'Wheelbase', at: [[p.wheelbase, -p.wheelDiameter / 2]] },
       ],
     },
     {
       name: 'Top view',
       box: [nose - pad, TOP_Y - half - pad, h.length + 2 * pad, p.width + 2 * pad],
-      spots: PLAN_KEYS.map((k) => ({ control: `${k}Z` as const, label: ANCHOR_NAME[k], at: [[nose + plan[k].x, TOP_Y - plan[k].z], [nose + plan[k].x, TOP_Y + plan[k].z]] })),
+      spots: PLAN_KEYS.map((k) => ({ controls: [`${k}Z`, `${k}X`, `${k}Round`], label: ANCHOR_NAME[k], at: [[nose + plan[k].x, TOP_Y - plan[k].z], [nose + plan[k].x, TOP_Y + plan[k].z]] })),
     },
     ...ends.map(({ x, ground, art }) => ({
       name: art === FRONT ? 'Front view' : 'Rear view',
       box: [x - half - pad, ground - h.height - pad, p.width + 2 * pad, h.height + pad] as [number, number, number, number],
       spots: [
-        { control: 'width', label: 'Body width', at: [[x - half, ground - w.y(52)], [x + half, ground - w.y(52)]] },
-        { control: 'cabinWidth', label: 'Cabin width', at: [[x - p.cabinWidth / 2, ground - shoulder], [x + p.cabinWidth / 2, ground - shoulder]] },
+        { controls: ['width'], label: 'Body width', at: [[x - half, ground - w.y(52)], [x + half, ground - w.y(52)]] },
+        { controls: ['cabinWidth'], label: 'Cabin width', at: [[x - p.cabinWidth / 2, ground - shoulder], [x + p.cabinWidth / 2, ground - shoulder]] },
       ] as Spot[],
     })),
   ]
 }
 
-/** All three sliders of an anchor belong to its point. */
-const spotOf = (k: ControlKey): ControlKey => (isTop(k) ? (k.replace(/(X|Round)$/, 'Z') as ControlKey) : k)
-
 const HIDDEN = 'opacity-0 transition-opacity group-hover/view:opacity-100 group-focus-within/view:opacity-100 [@media(hover:none)]:opacity-100'
 
 /** The points show up when the pointer is over their view; the one in use always shows. */
-function Spots({ g, ends, active, onPick }: { g: CoupeGeometry; ends: Ends; active: ControlKey; onPick: (k: ControlKey) => void }) {
+function Spots({ g, ends, active, onPick }: { g: CoupeGeometry; ends: Ends; active: ControlKey; onPick: DrawingProps['onPick'] }) {
   return (
     <g>
       {spotsOf(g, ends).map(({ name, box: [x, y, w, h], spots }) => (
         <g key={name} className="group/view" role="group" aria-label={`${name}: points`}>
           <rect x={x} y={y} width={w} height={h} fill="transparent" />
-          {spots.map(({ control, label, at }) => {
-            const on = spotOf(active) === control
+          {spots.map(({ controls, point, label, at }) => {
+            const on = controls.includes(active)
             return (
               <g
-                key={control}
+                key={label}
                 role="button"
                 tabIndex={0}
                 aria-label={label}
                 aria-pressed={on}
                 className={`group/spot cursor-pointer outline-none ${on ? '' : HIDDEN}`}
-                onClick={() => onPick(control)}
+                onClick={() => onPick(controls[0], point)}
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter' && e.key !== ' ') return
                   e.preventDefault()
-                  onPick(control)
+                  onPick(controls[0], point)
                 }}
               >
                 {at.map(([cx, cy], i) => (
@@ -452,7 +443,7 @@ function Measures({ g, base, marks, ends }: { g: CoupeGeometry; base: CoupeGeome
 }
 
 /** Min and max of the control in use, where they land on the car. */
-function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; active: ControlKey; limits: AppLimits; top: Top; places: Ends }) {
+function LimitGuides({ g, active, limits, preview, places }: { g: CoupeGeometry; active: ControlKey; limits: AppLimits; preview: DrawingProps['preview']; places: Ends }) {
   const [lo, hi] = limits[active]
   const p = g.params
   const line = { stroke: BLUE, strokeWidth: 0.012, strokeDasharray: '0.05 0.03', fill: 'none' } as const
@@ -462,7 +453,7 @@ function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; act
     return (
       <g transform={`translate(${-p.frontOverhang} ${TOP_Y})`}>
         {[lo, hi].map((v, i) => {
-          const d = topLine(coupeTopView({ ...g.car, plan: coupePlan(p, { ...top, [active]: v }) }).body)
+          const d = topLine(preview(active, v).top.body)
           return (
             <g key={name[i]}>
               <path {...line} d={d} />
@@ -474,7 +465,7 @@ function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; act
     )
 
   if (!isSize(active)) {
-    const parts = active === 'corners' ? null : active === 'cut' ? ['roof', 'tail'] : [active as string]
+    const parts: string[] | null = active === 'corners' ? null : isPoint(active) ? POINT_PARTS[active.split(':')[0] as PointKey] : active === 'cut' ? ['roof', 'tail'] : [active as string]
     const w = warp(p)
     return (
       <>
@@ -492,7 +483,7 @@ function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; act
         )}
       <g transform={`translate(${-p.frontOverhang} 0)`}>
         {[lo, hi].map((v, i) => {
-          const segments = buildCoupe(p, { ...g.lines, [active as LineKey]: v }).parts.filter((x) => !parts || parts.includes(x.part)).flatMap((x) => x.segments)
+          const segments = preview(active, v).parts.filter((x) => !parts || parts.includes(x.part)).flatMap((x) => x.segments)
           return <path key={name[i]} {...line} d={`M ${pt(segments[0].p0)} ${segments.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')}`} />
         })}
       </g>
@@ -570,7 +561,9 @@ function Hardpoints({ g }: { g: CoupeGeometry }) {
     ['cowl', h.cowl, -0.02, -0.06, 'end'],
     ['roof start', h.roofStart, -0.03, -0.06, 'end'],
     ['roof end', h.roofEnd, 0.03, -0.06, 'start'],
-    ['tail top', h.tailTop, 0.02, -0.06, 'middle'],
+    ['deck start', g.car.points.deckStart, 0, -0.06, 'middle'],
+    ['tail top', h.tailTop, 0.05, -0.04, 'start'],
+    ['tail cut', g.car.points.tailCut, 0.09, 0.03, 'start'],
     ['rear bumper', h.rearBumper, 0.05, 0.02, 'start'],
     ['rear chin', g.car.points.rearChin, 0.08, 0.03, 'start'],
   ]
@@ -609,13 +602,13 @@ interface DrawingProps {
   limits: AppLimits
   /** The control in use: only its limits are drawn. */
   active: ControlKey
-  /** Top view controls, to draw their limits. */
-  top: Top
+  /** The car with one control at another value, to draw its limits. */
+  preview: (k: ControlKey, v: number) => CoupeGeometry
   /** A point was clicked: its slider should open. */
-  onPick: (k: ControlKey) => void
+  onPick: (k: ControlKey, point?: PointKey) => void
 }
 
-export function CoupeDrawing({ g, base, marks, show, limits, active, top, onPick }: DrawingProps) {
+export function CoupeDrawing({ g, base, marks, show, limits, active, preview, onPick }: DrawingProps) {
   const ends = endsAt(g.params)
   return (
     <svg
@@ -636,7 +629,7 @@ export function CoupeDrawing({ g, base, marks, show, limits, active, top, onPick
       {show.measures && (
         <Measures g={g} base={base} marks={marks} ends={ends} />
       )}
-      <LimitGuides g={g} active={active} limits={limits} top={top} places={ends} />
+      <LimitGuides g={g} active={active} limits={limits} preview={preview} places={ends} />
       {show.hardpoints && <Hardpoints g={g} />}
       <Spots g={g} ends={ends} active={active} onPick={onPick} />
     </svg>
