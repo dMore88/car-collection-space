@@ -45,6 +45,25 @@ export interface PlanPoint {
   x: number
   /** Half width: distance from the center line. */
   z: number
+  /** Height of the widest line at this point. */
+  y?: number
+  /** 0 = sharp corner, 10 = soft. */
+  round: number
+}
+
+/** Points on the body's skin, between the outlines: glass corners, shoulder line and lower tuck. */
+export const BODY_KEYS = [
+  'windshieldFoot', 'windshieldTop', 'rearWindowTop', 'rearWindowFoot',
+  'shoulderFront', 'shoulderMiddle', 'shoulderRear',
+  'tuckFront', 'tuckMiddle', 'tuckRear',
+] as const
+export type BodyKey = (typeof BODY_KEYS)[number]
+
+export interface BodyPoint {
+  x: number
+  y: number
+  /** Half width: distance from the center line. */
+  z: number
   /** 0 = sharp corner, 10 = soft. */
   round: number
 }
@@ -57,6 +76,8 @@ export interface Car {
   sizes: Record<CarSize, number>
   /** Optional until every car has its top view drawn. */
   plan?: Record<PlanKey, PlanPoint>
+  /** Optional until every car has them. */
+  body?: Record<BodyKey, BodyPoint>
 }
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -67,13 +88,20 @@ const isPlan = (v: unknown) =>
   record(v) &&
   PLAN_KEYS.every((k) => {
     const p = v[k]
-    return record(p) && finite(p.x) && finite(p.z) && p.z > 0 && step(p.round)
+    return record(p) && finite(p.x) && finite(p.z) && p.z > 0 && (p.y === undefined || finite(p.y)) && step(p.round)
+  })
+
+const isBody = (v: unknown) =>
+  record(v) &&
+  BODY_KEYS.every((k) => {
+    const p = v[k]
+    return record(p) && finite(p.x) && finite(p.y) && finite(p.z) && p.z > 0 && step(p.round)
   })
 
 /** True when every field is there and is a usable number. Says nothing about the shape. */
 export function isCar(v: unknown): v is Car {
   if (!record(v) || v.schema !== 2 || !['coupe', 'muscle', 'suv'].includes(v.archetype as string)) return false
-  const { points, lines, sizes, plan } = v
+  const { points, lines, sizes, plan, body } = v
   return (
     record(points) && record(lines) && record(sizes) &&
     POINT_KEYS.every((k) => {
@@ -82,6 +110,7 @@ export function isCar(v: unknown): v is Car {
     }) &&
     CAR_LINES.every((k) => step(lines[k])) &&
     CAR_SIZES.every((k) => finite(sizes[k]) && (sizes[k] as number) > 0) &&
-    (plan === undefined || isPlan(plan))
+    (plan === undefined || isPlan(plan)) &&
+    (body === undefined || isBody(body))
   )
 }
