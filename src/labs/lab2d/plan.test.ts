@@ -107,7 +107,7 @@ describe('the coupe from above', () => {
     const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, lines: false, hardpoints: false, measures: false }, anchor: 'middle', onPick: () => {}, onNudge: () => {} }))
     const views = html.split(/aria-label="(?=[A-Z][a-z]+ view: points")/).slice(1)
     expect(views.map((v) => [v.split(':')[0], v.match(/role="button"/g)!.length])).toEqual([['Side view', 33], ['Top view', 26], ['Front view', 14], ['Rear view', 14]])
-    expect([...html.matchAll(/aria-label="([^"]+)" aria-pressed="true"/g)].map((m) => m[1])).toEqual(['W2 Widest line, door', 'W2 Widest line, door'])
+    expect([...html.matchAll(/aria-label="([^"]+)" aria-pressed="true"/g)].map((m) => m[1])).toEqual(['Body edge, door', 'Body edge, door'])
   })
 
   it('leaves coupeViews alone', () => {

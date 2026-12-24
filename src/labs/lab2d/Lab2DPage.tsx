@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BOX_MAX_M, SCALE, mToScaleCm, mToUnits, unitsToM } from '../../core'
 import { isBody, isLine, isPoint, isSize, isTop, rangeOf, type ControlKey } from './controls'
 import { BODY_ROUND, type BodyEdits } from './body'
-import type { BodyKey } from './car'
+import type { BodyKey, PlanKey } from './car'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
   COUPE_UNITS,
   DEFAULT_LINES,
   buildCoupe,
   moveAnchor,
+  restingPoints,
+  stopsOf,
   coupeChecks,
   paramsFromUnits,
   settle,
@@ -19,9 +21,9 @@ import {
   type PointEdits,
 } from './coupe'
 import { formatUnits } from './format'
-import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from './index'
-import { DEFAULT_TOP, type Top } from './plan'
-import { ANCHOR_PARTS, MOVES, MOVE_LABEL, anchorControls, isBend, partOf, type Anchor, type AnchorKey, type Move, type PartId } from './points'
+import { ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from './index'
+import { DEFAULT_TOP, coupePlan, type Top, type TopKey } from './plan'
+import { ANCHOR_PARTS, MOVES, anchorControls, moveLabel, partOf, runsForward, type Anchor, type AnchorKey, type PartId } from './points'
 import { bodyForLab3D } from './surface'
 
 // 2D Shape Lab: one base drawing per archetype. Every control is an anchor on the
@@ -30,18 +32,6 @@ import { bodyForLab3D } from './surface'
 
 type Units = Record<keyof CoupeParams, number>
 
-/** What a size anchor changes, next to its move. */
-const SIZE_LABEL: Record<keyof CoupeParams, string> = {
-  wheelbase: 'wheelbase',
-  frontOverhang: 'front overhang',
-  rearOverhang: 'rear overhang',
-  rideHeight: 'ride height',
-  bodyHeight: 'body height',
-  cabinHeight: 'cabin height',
-  width: 'body width',
-  cabinWidth: 'cabin width',
-  wheelDiameter: 'wheel size',
-}
 const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'base', label: 'Default car (blue)' },
   { key: 'lines', label: 'Body lines' },
@@ -50,12 +40,6 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'grid', label: 'Wheel grid' },
 ]
 const KIND_LABEL = { signature: 'Is it still a coupe?', wheel: 'Do the wheels fit?', fit: 'Does it fit the display box?' } as const
-/** Names for the ends of the anchor sliders that count steps instead of centimeters. */
-const STEP_ENDS: Partial<Record<Move, [string, string]>> = { x: ['forward', 'back'], z: ['narrow', 'wide'], round: ['sharp', 'soft'] }
-
-const noteOf = (anchor: AnchorKey, move: Move, k: ControlKey) =>
-  isSize(k) ? SIZE_LABEL[k] : isBend(anchor) ? 'straight to curved' : isTop(k) || move === 'round' ? STEP_ENDS[move]?.join(' to ') : undefined
-
 const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
 const UNIQUE = uniqueness(ARCHETYPES.coupe, PRESETS.coupe.shape, PRESETS.coupe.params)
 
@@ -83,12 +67,11 @@ function Group({ title, hint, open, onToggle, children }: { title: string; hint:
   )
 }
 
-/** One anchor in the list; its moves open right below its name. */
-function AnchorRow({ anchor: { key, code, name }, open, onToggle, children }: { anchor: Anchor; open: boolean; onToggle: () => void; children: ReactNode }) {
+/** One control in the list; its sliders open right below its name. */
+function AnchorRow({ anchor: { key, name }, open, onToggle, children }: { anchor: Anchor; open: boolean; onToggle: () => void; children: ReactNode }) {
   return (
     <li>
       <button type="button" id={`anchor-${key}`} aria-expanded={open} onClick={onToggle} className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-neutral-50">
-        <span className={`flex h-[18px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${open ? 'bg-blue-600 text-white' : 'bg-neutral-100 text-neutral-900'}`}>{code}</span>
         <span className={open ? 'font-semibold' : ''}>{name}</span>
         <span aria-hidden="true" className={`ml-auto text-neutral-500 transition-transform ${open ? 'rotate-90' : ''}`}>
           ›
@@ -102,8 +85,9 @@ function AnchorRow({ anchor: { key, code, name }, open, onToggle, children }: { 
 interface StepperProps {
   id: ControlKey
   label: string
-  /** What it changes, or the names of its two ends. */
-  note?: string
+  /** The control it belongs to, for screen readers. */
+  of: string
+  range: { min: number; max: number; step: number }
   value: number
   format: (v: number) => string
   /** The rules at a given value of this control. */
@@ -114,8 +98,7 @@ interface StepperProps {
   isActive: boolean
 }
 
-function Stepper({ id, label, note, value, format, checksAt, onChange, onActive, isActive }: StepperProps) {
-  const { min, max, step } = rangeOf(id)
+function Stepper({ id, label, of, range: { min, max, step }, value, format, checksAt, onChange, onActive, isActive }: StepperProps) {
   const snap = (v: number) => round(Math.min(max, Math.max(min, v)), 2)
   // Which steps break a rule. Rules this control can't fix (broken at every step)
   // are left out, so red always points at the control to move.
@@ -128,15 +111,15 @@ function Stepper({ id, label, note, value, format, checksAt, onChange, onActive,
     <div onPointerDownCapture={onActive} onFocusCapture={onActive} className={`-mx-2 rounded px-2 py-1 ${isActive ? 'bg-blue-50' : ''}`}>
       <div className="flex items-baseline justify-between text-xs">
         <label htmlFor={id} className="font-medium text-neutral-800">
+          <span className="sr-only">{of}: </span>
           {label}
-          {note && <span className="font-normal text-neutral-500"> {note}</span>}
         </label>
         <output htmlFor={id} className="font-semibold tabular-nums">
           {format(value)}
         </output>
       </div>
       <div className="mt-1 flex items-start gap-2">
-        <button type="button" className={button} aria-label={`${label}: less`} disabled={value <= min} onClick={() => onChange(snap(value - step))}>
+        <button type="button" className={button} aria-label={`${of}, ${label}: less`} disabled={value <= min} onClick={() => onChange(snap(value - step))}>
           −
         </button>
         <div className="min-w-0 flex-1">
@@ -148,7 +131,7 @@ function Stepper({ id, label, note, value, format, checksAt, onChange, onActive,
             ))}
           </div>
         </div>
-        <button type="button" className={button} aria-label={`${label}: more`} disabled={value >= max} onClick={() => onChange(snap(value + step))}>
+        <button type="button" className={button} aria-label={`${of}, ${label}: more`} disabled={value >= max} onClick={() => onChange(snap(value + step))}>
           +
         </button>
       </div>
@@ -166,12 +149,12 @@ export function Lab2DPage() {
   const [top, setTop] = useState<Top>(DEFAULT_TOP)
   const [edits, setEdits] = useState<Edits>({})
   const [part, setPart] = useState<PartId | null>('wheels')
-  const [anchor, setAnchor] = useState<AnchorKey | null>('frontWheel')
+  const [anchor, setAnchor] = useState<AnchorKey | null>('wheelbase')
   const [picked, setPicked] = useState<{ key: AnchorKey } | null>(null)
   const [show, setShow] = useState<Layers>({ base: true, lines: true, measures: true, hardpoints: true, grid: true })
   const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
-  const [active, setActive] = useState<ControlKey | null>('wheelDiameter')
+  const [active, setActive] = useState<ControlKey | null>('wheelbase')
 
   const openAnchor = (key: AnchorKey | null, control?: ControlKey) => {
     setAnchor(key)
@@ -185,7 +168,7 @@ export function Lab2DPage() {
     setPicked({ key })
   }
   useEffect(() => {
-    if (picked) document.getElementById(`anchor-${picked.key}`)?.parentElement?.scrollIntoView({ block: 'nearest' })
+    if (picked) (document.getElementById(`anchor-${picked.key}`) ?? document.getElementById(picked.key))?.parentElement?.scrollIntoView({ block: 'nearest' })
   }, [picked])
 
   const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top, edits), [units, lines, top, edits])
@@ -193,7 +176,7 @@ export function Lab2DPage() {
   /** The car with one control at another value. */
   const carAt = (k: ControlKey, v: number, l: Lines = lines, e: Edits = edits) =>
     buildCoupe(
-      paramsFromUnits(isSize(k) ? (k === 'wheelDiameter' ? settle({ ...units, [k]: v }) : { ...units, [k]: v }) : units),
+      paramsFromUnits(isSize(k) ? (k === 'wheelDiameter' || k === 'width' ? settle({ ...units, [k]: v }) : { ...units, [k]: v }) : units),
       isSize(k) || isTop(k) || isPoint(k) || isBody(k) ? l : { ...l, [k]: v },
       isTop(k) ? { ...top, [k]: v } : top,
       isPoint(k) || isBody(k) ? { ...e, [k]: v } : e,
@@ -213,12 +196,14 @@ export function Lab2DPage() {
     else setLines((l) => ({ ...l, [k]: v }))
   }
 
-  const nudge = (k: ControlKey, way: 1 | -1) => {
-    const { min, max, step } = rangeOf(k)
-    change(k)(round(Math.min(max, Math.max(min, valueOf(k) + way * step)), 2))
-  }
-  const controls = anchor ? anchorControls(anchor) : {}
-  const own = Object.values(controls)
+  // How far each slider goes on this car, and where it is. A point that a shorter or
+  // narrower car would leave outside waits at the stop, and comes back with the room.
+  const rest = useMemo(() => restingPoints(paramsFromUnits(units), lines), [units, lines])
+  const boundsOf = (k: ControlKey) => (isPoint(k) || isBody(k) ? stopsOf(g, rest, k) : k === 'cabinWidth' ? { ...rangeOf(k), max: round(units.width - rangeOf(k).step, 2) } : rangeOf(k))
+  const within = (k: ControlKey, v: number) => Math.min(boundsOf(k).max, Math.max(boundsOf(k).min, v))
+  const nudge = (k: ControlKey, way: 1 | -1) => change(k)(round(within(k, within(k, valueOf(k)) + way * boundsOf(k).step), 2))
+  // The two wheel sliders are always open together, so they reset together.
+  const own = part === 'wheels' ? (['wheelbase', 'wheelDiameter'] as ControlKey[]) : anchor ? Object.values(anchorControls(anchor)) : []
   const moved = own.some((k) => (isSize(k) ? units[k] !== COUPE_UNITS[k] : isTop(k) ? top[k] !== DEFAULT_TOP[k] : isLine(k) ? lines[k] !== DEFAULT_LINES[k] : k in edits))
   const resetAnchor = () => {
     setLines((l) => ({ ...l, ...Object.fromEntries(own.filter(isLine).map((k) => [k, DEFAULT_LINES[k]])) }))
@@ -227,15 +212,37 @@ export function Lab2DPage() {
     setTop((t) => ({ ...t, ...Object.fromEntries(own.filter(isTop).map((k) => [k, DEFAULT_TOP[k]])) }))
   }
 
-  const control = (key: ControlKey) => ({
-    id: key,
-    value: valueOf(key),
-    format: isSize(key) ? (v: number) => `${formatUnits(v)} wheels` : (isPoint(key) || isBody(key)) && !key.endsWith(':round') ? signedCm : String,
-    checksAt: checksAt(key),
-    onChange: change(key),
-    onActive: () => setActive(key),
-    isActive: active === key,
-  })
+  /** Centimeters from where the default sizes put it, for the point that uses this slider. */
+  const cmOf = (k: ControlKey, v: number) => {
+    if (isSize(k)) return unitsToM(v - COUPE_UNITS[k]) * 100
+    if (!isTop(k)) return v
+    const at = (t: Top) => coupePlan(g.params, t)[k.slice(0, -1) as PlanKey].z
+    return (at({ ...top, [k as TopKey]: v }) - at({ ...top, [k]: DEFAULT_TOP[k] })) * 100
+  }
+  /** One slider. It shows out as more: ahead of the center of the car that is against x. */
+  const control = (key: ControlKey, own = false) => {
+    const s = runsForward(key) ? -1 : 1
+    const { min, max, step } = boundsOf(key)
+    return {
+      id: key,
+      range: s < 0 ? { min: 0 - max, max: 0 - min, step } : { min, max, step },
+      value: 0 + s * within(key, valueOf(key)),
+      format: isSize(key) && own ? (v: number) => `${formatUnits(v)} wheels` : isLine(key) || key.toLowerCase().endsWith('round') ? String : (v: number) => signedCm(Math.round(cmOf(key, v))),
+      checksAt: (v: number) => checksAt(key)(s * v),
+      onChange: (v: number) => change(key)(s * v),
+      onActive: () => setActive(key),
+      isActive: active === key,
+    }
+  }
+  const sliders = (a: Anchor) => {
+    const c = anchorControls(a.key)
+    return MOVES.map((move) => c[move] && <Stepper key={move} {...control(c[move], move === 'size')} of={a.name} label={moveLabel(a.key, move)} />)
+  }
+  const resetButton = (label: string) => (
+    <button type="button" disabled={!moved} onClick={resetAnchor} className="w-full rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40">
+      {label}
+    </button>
+  )
 
   const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
   const failed = checks.filter((c) => !c.pass).length
@@ -262,19 +269,44 @@ export function Lab2DPage() {
   return (
     <div className="grid h-full min-h-0 grid-cols-[300px_1fr] text-sm">
       <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-neutral-200 bg-white p-4">
-        <div className="flex gap-1">
-          {ARCHETYPE_IDS.map((a) => (
-            <button
-              key={a}
-              type="button"
-              disabled={a !== 'coupe'}
-              title={a === 'coupe' ? undefined : 'Needs its own base drawing first'}
-              className={`flex-1 rounded px-2 py-1.5 font-medium ${a === 'coupe' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-400'}`}
+        <div className="border-b border-neutral-200">
+          {ANCHOR_PARTS.map(({ id, title, anchors }) => (
+            <Group
+              key={id}
+              title={title}
+              hint={`${anchors.length} controls`}
+              open={part === id}
+              onToggle={() => {
+                setPart(part === id ? null : id)
+                openAnchor(id === 'wheels' && part !== id ? 'wheelbase' : null)
+              }}
             >
-              {ARCHETYPES[a].name}
-            </button>
+              {id === 'wheels' ? (
+                <div className="space-y-2">
+                  {anchors.map((a) => {
+                    const key = a.key as keyof CoupeParams
+                    return <Stepper key={key} {...control(key, true)} onActive={() => openAnchor(a.key)} of="Wheels" label={a.name} />
+                  })}
+                  {resetButton('Reset wheels')}
+                </div>
+              ) : (
+                <ul>
+                  {anchors.map((a) => (
+                    <AnchorRow key={a.key} anchor={a} open={anchor === a.key} onToggle={() => openAnchor(anchor === a.key ? null : a.key)}>
+                      {sliders(a)}
+                      {resetButton('Reset this control')}
+                    </AnchorRow>
+                  ))}
+                </ul>
+              )}
+            </Group>
           ))}
         </div>
+
+        <section>
+          <h2 className={`${heading} mb-1`}>Whole car</h2>
+          <Stepper {...control('corners')} of="Whole car" label="Sharp to soft" />
+        </section>
 
         <section className="grid grid-cols-2 gap-1.5 text-xs">
           <h2 className={`${heading} col-span-2`}>Show</h2>
@@ -283,44 +315,6 @@ export function Lab2DPage() {
               <input type="checkbox" className="accent-neutral-900" checked={show[key]} onChange={(e) => setShow((s) => ({ ...s, [key]: e.target.checked }))} /> {label}
             </label>
           ))}
-        </section>
-
-        <p className="text-xs text-neutral-500">Click a point on the drawing to get its sliders, then move it with the arrow keys. Red breaks a rule.</p>
-
-        <div className="border-b border-neutral-200">
-          {ANCHOR_PARTS.map(({ id, title, anchors }) => (
-            <Group
-              key={id}
-              title={title}
-              hint={`${anchors.length} anchors`}
-              open={part === id}
-              onToggle={() => {
-                setPart(part === id ? null : id)
-                openAnchor(null)
-              }}
-            >
-              <ul>
-                {anchors.map((a) => (
-                  <AnchorRow key={a.key} anchor={a} open={anchor === a.key} onToggle={() => openAnchor(anchor === a.key ? null : a.key)}>
-                    {MOVES.map((move) => controls[move] && <Stepper key={move} {...control(controls[move])} label={MOVE_LABEL[move]} note={noteOf(a.key, move, controls[move])} />)}
-                    <button
-                      type="button"
-                      disabled={!moved}
-                      onClick={resetAnchor}
-                      className="w-full rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40"
-                    >
-                      Reset this anchor
-                    </button>
-                  </AnchorRow>
-                ))}
-              </ul>
-            </Group>
-          ))}
-        </div>
-
-        <section>
-          <h2 className={`${heading} mb-1`}>Whole car</h2>
-          <Stepper {...control('corners')} label="Corners" note="sharp to rounded" />
         </section>
 
         <button

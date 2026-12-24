@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { BOX_MAX_M } from '../../core'
-import { rangeOf } from './controls'
 import { BODY_RANGE, CUTS, ROWS, crossedLines, groove, skinOf, type BodyControl, type BodyEdits } from './body'
-import { BODY_KEYS, PLAN_KEYS, isCar, type BodyKey, type Car } from './car'
+import { BODY_KEYS, PLAN_KEYS, POINT_KEYS, isCar, type BodyKey, type Car } from './car'
 import { checkArchetype } from './checkArchetype'
-import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, POINT_RANGE, buildCoupe, coupeChecks, drawCoupe, moveAnchor, paramsFromUnits, settle, type PointEdits } from './coupe'
+import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, POINT_RANGE, buildCoupe, coupeChecks, drawCoupe, moveAnchor, paramsFromUnits, restingPoints, settle, stopsOf, type PointEdits } from './coupe'
 import { placeDetails, tips } from './details'
 import { DEFAULT_TOP, coupeTopView } from './plan'
-import { ANCHOR_PARTS, anchorControls } from './points'
+import { ANCHOR_PARTS, anchorControls, runsForward } from './points'
 import { bodyForLab3D } from './surface'
 
 const build = (e: PointEdits & BodyEdits = {}, u: Partial<typeof COUPE_UNITS> = {}, l = {}, t = {}) =>
@@ -23,37 +22,90 @@ let seed = 5
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const between = ({ min, max }: { min: number; max: number }) => min + rnd() * (max - min)
 
-describe('the 34 anchors', () => {
+describe('the 35 controls', () => {
   const all = ANCHOR_PARTS.flatMap((p) => p.anchors)
 
   it('are in the panel once each, by part of the car', () => {
-    expect(ANCHOR_PARTS.map((p) => `${p.title}: ${p.anchors.map((a) => a.code).join(' ')}`)).toEqual([
-      'Wheels: D1 D2',
-      'Front: 1 2 3 B1 B2 W1 T1',
-      'Cabin: 4 5 6 B3 B4 R1 R2 R3 R4 D5',
-      'Sides: S1 S2 S3 W2 T2 D3 D4',
-      'Rear: 7 8 9 10 11 B5 W3 T3',
+    expect(ANCHOR_PARTS.map((p) => `${p.title}: ${p.anchors.map((a) => a.name).join(' · ')}`)).toEqual([
+      'Wheels: Wheelbase · Wheel size',
+      'Front: Front chin · Front bumper · Hood front · Nose curve · Hood curve · Body edge, front · Lower body, front',
+      'Cabin: Cabin width · Windshield base · Roof start · Roof end · Windshield curve · Roof curve · Windshield, bottom corner · Windshield, top corner · Rear window, top corner · Rear window, bottom corner',
+      'Sides: Body width · Body height · Ride height · Shoulder, front wheel · Shoulder, door · Shoulder, rear wheel · Body edge, door · Lower body, door',
+      'Rear: Trunk start · Tail top · Tail cut · Rear bumper · Rear chin · Tail curve · Body edge, rear · Lower body, rear',
     ])
-    expect(new Set(all.map((a) => a.key)).size).toBe(34)
-    expect(new Set(all.map((a) => a.name)).size).toBe(34)
+    expect(new Set(all.map((a) => a.key)).size).toBe(35)
   })
 
-  it('move the ways they should', () => {
-    const ways = Object.fromEntries(all.map((a) => [a.code, Object.keys(anchorControls(a.key)).join(' ')]))
-    expect(ways).toMatchObject({ D1: 'y', D2: 'x y', D3: 'y', D4: 'x', D5: 'x y', B1: 'x', B2: 'y', B3: 'y', B4: 'y', B5: 'x' })
-    for (const [code, way] of Object.entries(ways)) if (!/^[DB]/.test(code)) expect([code, way]).toEqual([code, /^\d/.test(code) ? 'x y round' : 'x y z round'])
+  it('a size and a curve have one slider, a point has three', () => {
+    for (const a of all) {
+      const moves = Object.keys(anchorControls(a.key)).join(' ')
+      const curve = a.name.endsWith('curve')
+      expect([a.name, moves]).toEqual([a.name, curve ? 'bend' : a.key in COUPE_RANGE ? 'size' : 'out up round'])
+    }
   })
 
-  it('reach every slider there was, but the tail cut and the corners', () => {
+  it('no slider twice, and none missing but the tail cut, the corners and the side points’ length', () => {
     const sliders = all.flatMap((a) => Object.values(anchorControls(a.key)))
-    for (const k of sliders) expect(rangeOf(k).max).toBeGreaterThan(rangeOf(k).min)
+    expect(new Set(sliders).size).toBe(sliders.length)
     const every = [COUPE_RANGE, DEFAULT_LINES, DEFAULT_TOP, POINT_RANGE, BODY_RANGE].flatMap((o) => Object.keys(o))
-    expect(every.filter((k) => !(sliders as string[]).includes(k))).toEqual(['cut', 'corners'])
-    // Both wheels share one size; every other slider has one anchor.
-    expect(sliders.filter((k, i) => sliders.indexOf(k) !== i)).toEqual(['wheelDiameter'])
+    expect(every.filter((k) => !(sliders as string[]).includes(k))).toEqual(['cut', 'corners', 'frontX', 'middleX', 'rearX', ...BODY_KEYS.map((k) => `${k}:x`)])
   })
 
-  it('anchors 7 and 9 make every tail cut the old slider made', () => {
+  it('out goes away from the center of the car', () => {
+    const base = build()
+    const middle = base.car.points.rearBumper.x / 2
+    for (const k of POINT_KEYS) {
+      const out = anchorControls(k).out!
+      if (!(out in POINT_RANGE)) continue
+      expect([k, runsForward(out)]).toEqual([k, base.car.points[k].x < middle])
+    }
+  })
+})
+
+describe('the stops', () => {
+  // Every point pushed all the way out, on short, narrow, long and wide cars.
+  const OUT = Object.fromEntries([...Object.entries(POINT_RANGE), ...Object.entries(BODY_RANGE)].flatMap(([k, r]) => (/:[xz]$/.test(k) ? [[k, runsForward(k as BodyControl) ? r.min : r.max]] : [])))
+  const pick = (r: { min: number; max: number }) => Math.round(between(r) * 20) / 20
+  const cars = Array.from({ length: 150 }, () => build(OUT, Object.fromEntries(Object.entries(COUPE_RANGE).map(([k, r]) => [k, pick(r)])), {}, { frontZ: rnd() * 10, middleZ: rnd() * 10, rearZ: rnd() * 10 }))
+
+  it('nothing passes the body width or the bumpers, and the cabin stays inside the body', () => {
+    for (const g of cars) {
+      const { points, sizes } = g.car
+      expect(Math.max(...g.body.lines.flat().map((p) => p[2]))).toBeLessThanOrEqual(sizes.bodyWidth / 2 + 1e-9)
+      for (const k of POINT_KEYS) {
+        expect(points[k].x).toBeGreaterThanOrEqual(-1e-9)
+        expect(points[k].x).toBeLessThanOrEqual(points.rearBumper.x + 1e-9)
+      }
+      expect(sizes.cabinWidth).toBeLessThan(sizes.bodyWidth)
+    }
+  })
+
+  it('the slider ends where the point stops', () => {
+    let short = 0
+    for (const g of cars.slice(0, 60)) {
+      const rest = restingPoints(g.params)
+      for (const [k, v] of Object.entries(OUT) as [BodyControl, number][]) {
+        const { min, max } = stopsOf(g, rest, k)
+        const to = Math.min(max, Math.max(min, v))
+        if (to !== v) short++
+        const [key, axis] = k.split(':') as ['tailTop', 'x']
+        const own = (POINT_KEYS as readonly string[]).includes(key)
+        if (own) expect(g.car.points[key][axis] - rest[key][axis]).toBeCloseTo(to / 100, 9)
+        else if (axis === ('z' as string)) expect(moveAnchor(g, k, max).car.body).toEqual(moveAnchor(g, k, max + 5).car.body)
+      }
+    }
+    expect(short).toBeGreaterThan(0)
+  })
+
+  it('a point waits at the stop and comes back when there is room', () => {
+    const short = build({ 'tailTop:x': 12 }, { rearOverhang: 0.8 })
+    expect(short.car.points.tailTop.x).toBeLessThanOrEqual(short.car.points.rearBumper.x)
+    expect(build({ 'tailTop:x': 12 }).car.points.tailTop.x - build().car.points.tailTop.x).toBeCloseTo(0.12, 9)
+  })
+})
+
+describe('the body anchors', () => {
+  it('trunk start and tail cut make every shape the old tail cut slider made', () => {
     const base = build().car.points
     for (let cut = 0; cut <= 10; cut++) {
       const want = build({}, {}, { cut })
@@ -181,7 +233,7 @@ describe('the two new rules', () => {
     const c = build().car
     const put = (k: BodyKey, to: object) => ({ ...c, body: { ...c.body!, [k]: { ...c.body![k], ...to } } })
     const low = drawCoupe(put('shoulderMiddle', { y: 0.5 }))
-    expect(crossedLines(low.body)).toContain('shoulder and widest line')
+    expect(crossedLines(low.body)).toContain('shoulder and body edge')
     expect(failed(low)).toContain('Body lines don’t cross')
     expect(coupeChecks(low, BOX_MAX_M).find((x) => x.label === 'Body lines don’t cross')!.marks).toEqual(['body'])
     const g = build()

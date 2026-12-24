@@ -1,84 +1,77 @@
-// The 34 anchors on the page: their codes, their names and their sliders. One anchor
-// has one name and the same sliders in every view that shows it.
+// The 35 controls on the page: their names, their sliders and their part of the car.
+// One control has one name and the same sliders in every view that shows it.
 
 import type { ControlKey } from './controls'
 import { PLAN_KEYS, POINT_KEYS, type BodyKey, type PlanKey, type PointKey } from './car'
-import type { LinePart } from './coupe'
+import type { CoupeParams, LinePart } from './coupe'
 
-/** Anchors that set a size of the car, and the ones that bend a line. */
-export type SizeAnchor = 'frontWheel' | 'rearWheel' | 'sill' | 'bodySide' | 'cabinSide'
+/** Sizes of the car with a point of their own. The other three belong to a point: the bumpers and the roof end. */
+export type SizeAnchor = Exclude<keyof CoupeParams, 'frontOverhang' | 'rearOverhang' | 'cabinHeight'>
 export type AnchorKey = PointKey | BodyKey | PlanKey | SizeAnchor | LinePart
-export type Move = 'x' | 'y' | 'z' | 'round'
-export const MOVES: Move[] = ['x', 'y', 'z', 'round']
-export const MOVE_LABEL: Record<Move, string> = { x: 'Left / right', y: 'Up / down', z: 'In / out', round: 'Round' }
+/** A point goes in and out from the center of the car, up and down, and from sharp to soft. A size and a curve have one slider. */
+export type Move = 'size' | 'bend' | 'out' | 'up' | 'round'
+export const MOVES: Move[] = ['size', 'bend', 'out', 'up', 'round']
 
-/** The sliders of each side point. Where a measure has its own slider, that one is used. */
-export function pointControls(k: PointKey): [x: ControlKey, y: ControlKey, round: ControlKey] {
-  const x = k === 'frontBumper' ? 'frontOverhang' : k === 'rearBumper' ? 'rearOverhang' : (`${k}:x` as const)
-  const y = k === 'roofEnd' ? 'cabinHeight' : (`${k}:y` as const)
-  return [x, y, `${k}:round`]
+const SIZE_NAME: Record<SizeAnchor, [name: string, ends: string]> = {
+  wheelbase: ['Wheelbase', 'Short to long'], wheelDiameter: ['Wheel size', 'Small to big'],
+  cabinWidth: ['Cabin width', 'Narrow to wide'], width: ['Body width', 'Narrow to wide'], bodyHeight: ['Body height', 'Low to high'], rideHeight: ['Ride height', 'Low to high'],
 }
+const BEND_NAME: Record<LinePart, string> = { nose: 'Nose curve', hood: 'Hood curve', windshield: 'Windshield curve', roof: 'Roof curve', tail: 'Tail curve' }
+export const moveLabel = (k: AnchorKey, move: Move) =>
+  isSizeAnchor(k) ? SIZE_NAME[k][1] : { size: '', bend: 'Straight to curved', out: 'In / out', up: 'Up / down', round: 'Sharp to soft' }[move]
+
 export const POINT_NAME: Record<PointKey, string> = {
   frontChin: 'Front chin', frontBumper: 'Front bumper', hoodFront: 'Hood front', cowl: 'Windshield base', roofStart: 'Roof start', roofEnd: 'Roof end',
-  deckStart: 'Deck start', tailTop: 'Tail top', tailCut: 'Tail cut', rearBumper: 'Rear bumper', rearChin: 'Rear chin',
+  deckStart: 'Trunk start', tailTop: 'Tail top', tailCut: 'Tail cut', rearBumper: 'Rear bumper', rearChin: 'Rear chin',
 }
 
 const isPlanKey = (k: AnchorKey): k is PlanKey => (PLAN_KEYS as readonly string[]).includes(k)
 const isPointKey = (k: AnchorKey): k is PointKey => (POINT_KEYS as readonly string[]).includes(k)
 
-const SIZE_CONTROLS: Record<SizeAnchor, Partial<Record<Move, ControlKey>>> = {
-  frontWheel: { y: 'wheelDiameter' },
-  rearWheel: { x: 'wheelbase', y: 'wheelDiameter' },
-  sill: { y: 'rideHeight' },
-  bodySide: { x: 'width' },
-  cabinSide: { x: 'cabinWidth', y: 'bodyHeight' },
-}
-/** A line bends out from straight: the nose and the tail to the side, the others up. */
-const BEND_CONTROLS: Record<LinePart, Partial<Record<Move, ControlKey>>> = { nose: { x: 'nose' }, hood: { y: 'hood' }, windshield: { y: 'windshield' }, roof: { y: 'roof' }, tail: { x: 'tail' } }
+export const isSizeAnchor = (k: AnchorKey): k is SizeAnchor => k in SIZE_NAME
+export const isBend = (k: AnchorKey): k is LinePart => k in BEND_NAME
 
-export const isSizeAnchor = (k: AnchorKey): k is SizeAnchor => k in SIZE_CONTROLS
-export const isBend = (k: AnchorKey): k is LinePart => k in BEND_CONTROLS
-
-/** Each way an anchor moves, and its slider. */
+/**
+ * Each way a control moves, and its slider. In and out is the length for the points on
+ * the center line, and the width for the ones on the side. Where a measure has its own
+ * slider, that one is used.
+ */
 export function anchorControls(k: AnchorKey): Partial<Record<Move, ControlKey>> {
-  if (isSizeAnchor(k)) return SIZE_CONTROLS[k]
-  if (isBend(k)) return BEND_CONTROLS[k]
-  if (isPointKey(k)) {
-    const [x, y, round] = pointControls(k)
-    return { x, y, round }
+  if (isSizeAnchor(k)) return { size: k }
+  if (isBend(k)) return { bend: k }
+  if (isPlanKey(k)) return { out: `${k}Z`, up: `${k}Y`, round: `${k}Round` }
+  if (!isPointKey(k)) return { out: `${k}:z`, up: `${k}:y`, round: `${k}:round` }
+  return {
+    out: k === 'frontBumper' ? 'frontOverhang' : k === 'rearBumper' ? 'rearOverhang' : `${k}:x`,
+    up: k === 'roofEnd' ? 'cabinHeight' : `${k}:y`,
+    round: `${k}:round`,
   }
-  if (isPlanKey(k)) return { x: `${k}X`, y: `${k}Y`, z: `${k}Z`, round: `${k}Round` }
-  return { x: `${k}:x`, y: `${k}:y`, z: `${k}:z`, round: `${k}:round` }
 }
+/** Ahead of the center of the car, out goes forward: the slider runs against x. */
+const AHEAD: ControlKey[] = ['frontChin:x', 'hoodFront:x', 'cowl:x', 'roofStart:x']
+export const runsForward = (k: ControlKey) => AHEAD.includes(k)
 
-const POINT_CODE = Object.fromEntries(POINT_KEYS.map((k, i) => [k, String(i + 1)])) as Record<PointKey, string>
-const OTHERS: Record<Exclude<AnchorKey, PointKey>, [code: string, name: string]> = {
-  frontWheel: ['D1', 'Front wheel'], rearWheel: ['D2', 'Rear wheel'], sill: ['D3', 'Sill'], bodySide: ['D4', 'Body side'], cabinSide: ['D5', 'Cabin side'],
-  nose: ['B1', 'Nose'], hood: ['B2', 'Hood'], windshield: ['B3', 'Windshield'], roof: ['B4', 'Roof'], tail: ['B5', 'Tail'],
-  windshieldFoot: ['R1', 'Windshield, bottom corner'], windshieldTop: ['R2', 'Windshield, top corner'], rearWindowTop: ['R3', 'Rear window, top corner'], rearWindowFoot: ['R4', 'Rear window, bottom corner'],
-  shoulderFront: ['S1', 'Shoulder, front wheel'], shoulderMiddle: ['S2', 'Shoulder, door'], shoulderRear: ['S3', 'Shoulder, rear wheel'],
-  front: ['W1', 'Widest line, nose'], middle: ['W2', 'Widest line, door'], rear: ['W3', 'Widest line, tail'],
-  tuckFront: ['T1', 'Lower tuck, nose'], tuckMiddle: ['T2', 'Lower tuck, door'], tuckRear: ['T3', 'Lower tuck, tail'],
+const SIDE_NAME: Record<BodyKey | PlanKey, string> = {
+  windshieldFoot: 'Windshield, bottom corner', windshieldTop: 'Windshield, top corner', rearWindowTop: 'Rear window, top corner', rearWindowFoot: 'Rear window, bottom corner',
+  shoulderFront: 'Shoulder, front wheel', shoulderMiddle: 'Shoulder, door', shoulderRear: 'Shoulder, rear wheel',
+  front: 'Body edge, front', middle: 'Body edge, door', rear: 'Body edge, rear',
+  tuckFront: 'Lower body, front', tuckMiddle: 'Lower body, door', tuckRear: 'Lower body, rear',
 }
 
 export interface Anchor {
   key: AnchorKey
-  code: string
   name: string
 }
-const anchor = (key: AnchorKey): Anchor => {
-  const [code, name] = isPointKey(key) ? [POINT_CODE[key], POINT_NAME[key]] : OTHERS[key]
-  return { key, code, name }
-}
+const anchor = (key: AnchorKey): Anchor => ({ key, name: isSizeAnchor(key) ? SIZE_NAME[key][0] : isBend(key) ? BEND_NAME[key] : isPointKey(key) ? POINT_NAME[key] : SIDE_NAME[key] })
 
 /** The panel: every anchor once, by part of the car. */
 export type PartId = 'wheels' | 'front' | 'cabin' | 'sides' | 'rear'
 export const ANCHOR_PARTS: { id: PartId; title: string; anchors: Anchor[] }[] = (
   [
-    ['wheels', 'Wheels', ['frontWheel', 'rearWheel']],
+    ['wheels', 'Wheels', ['wheelbase', 'wheelDiameter']],
     ['front', 'Front', ['frontChin', 'frontBumper', 'hoodFront', 'nose', 'hood', 'front', 'tuckFront']],
-    ['cabin', 'Cabin', ['cowl', 'roofStart', 'roofEnd', 'windshield', 'roof', 'windshieldFoot', 'windshieldTop', 'rearWindowTop', 'rearWindowFoot', 'cabinSide']],
-    ['sides', 'Sides', ['shoulderFront', 'shoulderMiddle', 'shoulderRear', 'middle', 'tuckMiddle', 'sill', 'bodySide']],
+    ['cabin', 'Cabin', ['cabinWidth', 'cowl', 'roofStart', 'roofEnd', 'windshield', 'roof', 'windshieldFoot', 'windshieldTop', 'rearWindowTop', 'rearWindowFoot']],
+    ['sides', 'Sides', ['width', 'bodyHeight', 'rideHeight', 'shoulderFront', 'shoulderMiddle', 'shoulderRear', 'middle', 'tuckMiddle']],
     ['rear', 'Rear', ['deckStart', 'tailTop', 'tailCut', 'rearBumper', 'rearChin', 'tail', 'rear', 'tuckRear']],
   ] satisfies [PartId, string, AnchorKey[]][]
 ).map(([id, title, keys]) => ({ id, title, anchors: keys.map(anchor) }))

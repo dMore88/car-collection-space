@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { BOX_MAX_M } from '../../core'
-import { rangeOf } from './controls'
 import { POINT_KEYS, type Car, type PointKey } from './car'
 import { checkArchetype } from './checkArchetype'
 import { COUPE_UNITS, DEFAULT_LINES, LINE_MAX, POINT_RANGE, buildCoupe, coupeChecks, drawCoupe, paramsFromUnits, type PointControl, type PointEdits } from './coupe'
 import { DEFAULT_TOP } from './plan'
-import { pointControls } from './points'
+import { anchorControls } from './points'
 
 const build = (edits: PointEdits = {}) => buildCoupe(paramsFromUnits(COUPE_UNITS), DEFAULT_LINES, DEFAULT_TOP, edits)
 const broken = (e: PointEdits) => coupeChecks(build(e), BOX_MAX_M).filter((c) => !c.pass).map((c) => c.label)
@@ -13,13 +12,10 @@ const MOVES = (Object.keys(POINT_RANGE) as PointControl[]).filter((k) => !k.ends
 const spot = (c: Car, k: PointKey) => c.points[k]
 
 describe('moving one side point', () => {
-  it('all eleven points have left/right, up/down and Round', () => {
-    expect(POINT_KEYS.map((k) => pointControls(k).length)).toEqual(Array(11).fill(3))
-    for (const k of POINT_KEYS) for (const c of pointControls(k)) expect(rangeOf(c).max).toBeGreaterThan(rangeOf(c).min)
-    // A measure that has a slider keeps that one slider.
-    expect(pointControls('frontBumper')[0]).toBe('frontOverhang')
-    expect(pointControls('rearBumper')[0]).toBe('rearOverhang')
-    expect(pointControls('roofEnd')).toEqual(['roofEnd:x', 'cabinHeight', 'roofEnd:round'])
+  it('a measure that has a slider keeps that one slider', () => {
+    expect(anchorControls('frontBumper').out).toBe('frontOverhang')
+    expect(anchorControls('rearBumper').out).toBe('rearOverhang')
+    expect(anchorControls('roofEnd')).toEqual({ out: 'roofEnd:x', up: 'cabinHeight', round: 'roofEnd:round' })
   })
 
   it.each(MOVES)('%s moves that point and no other, and the line follows', (k) => {

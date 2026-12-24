@@ -338,20 +338,22 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
   const half = p.width / 2
   const belt = p.rideHeight + p.bodyHeight
   const bends = bendSpots(g)
-  const spot = (k: AnchorKey, at: [number, number], rest: Partial<Spot> = {}): Spot => ({ anchor: k, label: `${ANCHORS[k].code} ${ANCHORS[k].name}`, at, ...rest })
+  const spot = (k: AnchorKey, at: [number, number], rest: Partial<Spot> = {}): Spot => ({ anchor: k, label: ANCHORS[k].name, at, ...rest })
   const doorX = p.wheelbase * 0.46
   const cabinX = p.wheelbase * 0.57
-  const sideAbove = halfWidthAt(g.top.body, p.frontOverhang + p.wheelbase)
+  // Just behind the axle, clear of the shoulder's own point.
+  const widthX = p.wheelbase + 0.2
+  const sideAbove = halfWidthAt(g.top.body, p.frontOverhang + widthX)
   const anchor = (k: BodyAnchor, at: [number, number], view: 'side' | 'top' | 'end', mirror?: [number, number]): Spot => {
-    const c = anchorControls(k)
+    const { out, up } = anchorControls(k) as Record<'out' | 'up', ControlKey>
+    // The center line moves along the car, the sides across it.
+    const beside = where[k][2] > 0
     // The front axle never moves on the page, so a longer front goes to the left.
-    const x: Arrow | undefined = c.x && [c.x, c.x === 'frontOverhang' ? -1 : 1]
-    const y: Arrow | undefined = c.y && [c.y, 1]
-    const z = (sign: 1 | -1): Arrow | undefined => c.z && [c.z, sign]
+    const along: Arrow = [out, out === 'frontOverhang' ? -1 : 1]
     return spot(k, at, {
-      mirror: where[k][2] ? mirror : undefined,
-      right: view === 'end' ? z(1) : x,
-      up: view === 'top' ? z(NEAR_SIDE.includes(k) ? -1 : 1) : y,
+      mirror: beside ? mirror : undefined,
+      right: view === 'end' ? (beside ? [out, 1] : undefined) : beside ? undefined : along,
+      up: view !== 'top' ? [up, 1] : beside ? [out, NEAR_SIDE.includes(k) ? -1 : 1] : undefined,
     })
   }
   return [
@@ -359,10 +361,10 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
       name: 'Side view',
       box: [nose - pad, -h.height - pad, h.length + 2 * pad, h.height + pad],
       spots: [
-        spot('frontWheel', [0, -p.wheelDiameter / 2], { up: ['wheelDiameter', 1] }),
-        spot('rearWheel', [p.wheelbase, -p.wheelDiameter / 2], { right: ['wheelbase', 1], up: ['wheelDiameter', 1] }),
-        spot('sill', [doorX, -p.rideHeight], { up: ['rideHeight', 1] }),
-        spot('cabinSide', [cabinX, -belt], { up: ['bodyHeight', 1] }),
+        spot('wheelDiameter', [0, -p.wheelDiameter / 2], { up: ['wheelDiameter', 1] }),
+        spot('wheelbase', [p.wheelbase, -p.wheelDiameter / 2], { right: ['wheelbase', 1] }),
+        spot('rideHeight', [doorX, -p.rideHeight], { up: ['rideHeight', 1] }),
+        spot('bodyHeight', [cabinX, -belt], { up: ['bodyHeight', 1] }),
         // Pulling a line away from the car bends it more.
         ...LINE_PARTS.map(({ key }) => spot(key, [nose + bends[key].x, -bends[key].y], key === 'nose' ? { right: [key, -1] } : key === 'tail' ? { right: [key, 1] } : { up: [key, 1] })),
         ...ALL.map((k) => anchor(k, [nose + where[k][0], -where[k][1]], 'side')),
@@ -372,8 +374,8 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
       name: 'Top view',
       box: [nose - pad, TOP_Y - half - pad, h.length + 2 * pad, p.width + 2 * pad],
       spots: [
-        spot('bodySide', [p.wheelbase, TOP_Y - sideAbove], { mirror: [p.wheelbase, TOP_Y + sideAbove], up: ['width', 1] }),
-        spot('cabinSide', [cabinX, TOP_Y - p.cabinWidth / 2], { mirror: [cabinX, TOP_Y + p.cabinWidth / 2], up: ['cabinWidth', 1] }),
+        spot('width', [widthX, TOP_Y - sideAbove], { mirror: [widthX, TOP_Y + sideAbove], up: ['width', 1] }),
+        spot('cabinWidth', [cabinX, TOP_Y - p.cabinWidth / 2], { mirror: [cabinX, TOP_Y + p.cabinWidth / 2], up: ['cabinWidth', 1] }),
         ...ALL.map((k) => {
           const [x, , z] = where[k]
           const side = NEAR_SIDE.includes(k) ? 1 : -1
@@ -385,10 +387,10 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
       name: art === FRONT ? 'Front view' : 'Rear view',
       box: [x - half - pad, ground - h.height - pad, p.width + 2 * pad, h.height + pad] as [number, number, number, number],
       spots: [
-        spot('bodySide', [x + half, ground - warp(p).y(52)], { mirror: [x - half, ground - warp(p).y(52)], right: ['width', 1] }),
-        spot('cabinSide', [x + p.cabinWidth / 2, ground - belt], { mirror: [x - p.cabinWidth / 2, ground - belt], right: ['cabinWidth', 1], up: ['bodyHeight', 1] }),
+        spot('width', [x + half, ground - warp(p).y(52)], { mirror: [x - half, ground - warp(p).y(52)], right: ['width', 1] }),
+        spot('cabinWidth', [x + p.cabinWidth / 2, ground - belt], { mirror: [x - p.cabinWidth / 2, ground - belt], right: ['cabinWidth', 1] }),
         // Beside the center line: the chins sit right there.
-        spot('sill', [x + p.width * 0.2, ground - p.rideHeight], { mirror: [x - p.width * 0.2, ground - p.rideHeight], up: ['rideHeight', 1] }),
+        spot('rideHeight', [x + p.width * 0.2, ground - p.rideHeight], { mirror: [x - p.width * 0.2, ground - p.rideHeight], up: ['rideHeight', 1] }),
         ...(art === FRONT ? FROM_FRONT : FROM_REAR).map((k) => {
           const [, y, z] = where[k]
           return anchor(k, [x + z, ground - y], 'end', [x - z, ground - y])
@@ -574,10 +576,10 @@ function Hardpoints({ g }: { g: CoupeGeometry }) {
     ['front chin', g.car.points.frontChin, -0.08, 0.03, 'end'],
     ['front bumper', h.frontBumper, -0.05, 0.02, 'end'],
     ['hood front', h.hoodFront, -0.02, -0.06, 'end'],
-    ['cowl', h.cowl, -0.02, -0.06, 'end'],
+    ['windshield base', h.cowl, -0.02, -0.06, 'end'],
     ['roof start', h.roofStart, -0.03, -0.06, 'end'],
     ['roof end', h.roofEnd, 0.03, -0.06, 'start'],
-    ['deck start', g.car.points.deckStart, 0, -0.06, 'middle'],
+    ['trunk start', g.car.points.deckStart, 0, -0.06, 'middle'],
     ['tail top', h.tailTop, 0.05, -0.04, 'start'],
     ['tail cut', g.car.points.tailCut, 0.09, 0.03, 'start'],
     ['rear bumper', h.rearBumper, 0.05, 0.02, 'start'],
