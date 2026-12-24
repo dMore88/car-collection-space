@@ -9,12 +9,17 @@
 import { UNIT_M, unitsToM, type Point } from '../../core'
 import type { Bezier, Check, Geometry, LabHardpoints, Params, Shape } from './model'
 
-export type LineStyle = 'straight' | 'soft' | 'curved'
-export type LinePart = 'nose' | 'hood' | 'windshield' | 'roof' | 'tail'
-export type Corners = 'sharp' | 'rounded'
-export interface Lines extends Record<LinePart, LineStyle> {
-  corners: Corners
+/** The coupe adds its own cabin width to the shared proportions. */
+export interface CoupeParams extends Params {
+  /** Width of the cabin where the windows meet the body. */
+  cabinWidth: number
 }
+
+export type LinePart = 'nose' | 'hood' | 'windshield' | 'roof' | 'tail'
+export type LineKey = LinePart | 'corners'
+/** 0 = straight (or sharp corners), 10 = curved (or rounded). The drawing itself is 5. */
+export type Lines = Record<LineKey, number>
+export const LINE_MAX = 10
 
 export const LINE_PARTS: { key: LinePart; label: string }[] = [
   { key: 'nose', label: 'Nose' },
@@ -23,11 +28,10 @@ export const LINE_PARTS: { key: LinePart; label: string }[] = [
   { key: 'roof', label: 'Roof to tail' },
   { key: 'tail', label: 'Tail' },
 ]
-export const LINE_STYLES: LineStyle[] = ['straight', 'soft', 'curved']
-export const DEFAULT_LINES: Lines = { nose: 'soft', hood: 'soft', windshield: 'soft', roof: 'soft', tail: 'soft', corners: 'sharp' }
+export const DEFAULT_LINES: Lines = { nose: 5, hood: 5, windshield: 5, roof: 5, tail: 5, corners: 0 }
 
 /** Default proportions in wheel units: the default wheel is exactly one unit. */
-export const COUPE_UNITS: Record<keyof Params, number> = {
+export const COUPE_UNITS: Record<keyof CoupeParams, number> = {
   wheelbase: 4,
   frontOverhang: 1.2,
   rearOverhang: 1.4,
@@ -35,11 +39,12 @@ export const COUPE_UNITS: Record<keyof Params, number> = {
   bodyHeight: 1.2,
   cabinHeight: 0.55,
   width: 2.7,
+  cabinWidth: 1.9,
   wheelDiameter: 1,
 }
 
 /** Editor range and step per slider, wheel units. */
-export const COUPE_RANGE: Record<keyof Params, { min: number; max: number; step: number }> = {
+export const COUPE_RANGE: Record<keyof CoupeParams, { min: number; max: number; step: number }> = {
   wheelbase: { min: 3, max: 5.5, step: 0.1 },
   frontOverhang: { min: 0.6, max: 1.9, step: 0.1 },
   rearOverhang: { min: 0.6, max: 1.9, step: 0.1 },
@@ -47,15 +52,16 @@ export const COUPE_RANGE: Record<keyof Params, { min: number; max: number; step:
   bodyHeight: { min: 0.9, max: 1.5, step: 0.1 },
   cabinHeight: { min: 0.4, max: 0.9, step: 0.05 },
   width: { min: 2.2, max: 3.4, step: 0.1 },
+  cabinWidth: { min: 1.4, max: 2.8, step: 0.1 },
   wheelDiameter: { min: 0.8, max: 1.4, step: 0.1 },
 }
 
-export const paramsFromUnits = (u: Record<keyof Params, number>) =>
-  Object.fromEntries(Object.entries(u).map(([k, v]) => [k, unitsToM(v)])) as unknown as Params
+export const paramsFromUnits = (u: Record<keyof CoupeParams, number>) =>
+  Object.fromEntries(Object.entries(u).map(([k, v]) => [k, unitsToM(v)])) as unknown as CoupeParams
 
 // ── Sheet → meters ───────────────────────────────────────────────────────
 
-const SHEET = { front: 85, wheelbase: 285, rear: 101.2, ride: 16, belt: 98, roof: 135.2, halfWidth: 93 }
+const SHEET = { front: 85, wheelbase: 285, rear: 101.2, ride: 16, belt: 98, roof: 135.2, halfWidth: 93, halfCabin: 65 }
 const REAR_AXLE = SHEET.front + SHEET.wheelbase
 export const SHEET_LENGTH = REAR_AXLE + SHEET.rear
 
@@ -67,11 +73,13 @@ const sheetV = (y: number) =>
 export interface Warp {
   x: (x: number) => number
   y: (y: number) => number
-  /** Front and rear views: distance from the center line. */
-  z: (z: number) => number
+  /** Front and rear views: distance from the center line, at sheet height y. */
+  z: (z: number, y: number) => number
 }
 
-export function warp(p: Params): Warp {
+export function warp(p: CoupeParams): Warp {
+  const body = p.width / 2 / SHEET.halfWidth
+  const cabin = p.cabinWidth / 2
   return {
     x: (x) => {
       const u = sheetU(x)
@@ -81,7 +89,16 @@ export function warp(p: Params): Warp {
       const v = sheetV(y)
       return v <= 1 ? p.rideHeight + v * p.bodyHeight : p.rideHeight + p.bodyHeight + (v - 1) * p.cabinHeight
     },
-    z: (z) => (z / SHEET.halfWidth) * (p.width / 2),
+    // Lamps, grille and bumpers follow the body width, windows and roof the cabin
+    // width; the shoulder between them blends from one to the other.
+    z: (z, y) => {
+      const low = z * body
+      const t = Math.min(1, Math.max(0, (y - 88) / 7))
+      if (t === 0) return low
+      const { halfCabin, halfWidth } = SHEET
+      const high = z <= halfCabin ? (z / halfCabin) * cabin : cabin + ((z - halfCabin) / (halfWidth - halfCabin)) * (p.width / 2 - cabin)
+      return low + (high - low) * t
+    },
   }
 }
 
@@ -91,7 +108,7 @@ type XY = [number, number]
 /** A line [a, b] or a cubic [a, handle, handle, b]. */
 type Seg = [XY, XY] | [XY, XY, XY, XY]
 
-// Points every line style shares: styles bend lines, they never move a point.
+// Points every line shares: bending a line never moves one of them.
 const FRONT_LOW: XY = [8, 17.4]
 const NOSE: XY = [0, 54]
 const HOOD_FRONT: XY = [27, 75]
@@ -103,32 +120,51 @@ const REAR: XY = [471.2, 72]
 const REAR_LOW: XY = [459.5, 17.4]
 const DECK: XY = [397, 109.6]
 
-const PARTS: Record<LinePart, Record<LineStyle, Seg[]>> = {
+/** The drawing (5) and its two ends (0 and 10). Lines in between are blended. */
+interface Bends {
+  straight: Seg[]
+  drawn: Seg[]
+  curved: Seg[]
+}
+
+const PARTS: Record<LinePart, Bends> = {
   nose: {
     straight: [[FRONT_LOW, NOSE], [NOSE, HOOD_FRONT]],
-    soft: [[FRONT_LOW, [1.4, 41]], [[1.4, 41], NOSE], [NOSE, [8, 65.4]], [[8, 65.4], HOOD_FRONT]],
+    drawn: [[FRONT_LOW, [1.4, 41]], [[1.4, 41], NOSE], [NOSE, [8, 65.4]], [[8, 65.4], HOOD_FRONT]],
     curved: [[FRONT_LOW, [3, 26], [0, 40], NOSE], [NOSE, [0, 65], [11, 71], HOOD_FRONT]],
   },
   hood: {
     straight: [[HOOD_FRONT, COWL]],
-    soft: [[HOOD_FRONT, [57, 85.6], [103, 92.8], COWL]],
+    drawn: [[HOOD_FRONT, [57, 85.6], [103, 92.8], COWL]],
     curved: [[HOOD_FRONT, [48, 89], [100, 96.4], COWL]],
   },
   windshield: {
     straight: [[COWL, ROOF_START]],
-    soft: [[COWL, [175, 110], [197, 123.6], ROOF_START]],
+    drawn: [[COWL, [175, 110], [197, 123.6], ROOF_START]],
     curved: [[COWL, [166, 112], [190, 125.4], ROOF_START]],
   },
   roof: {
     straight: [[ROOF_START, ROOF_TOP], [ROOF_TOP, TAIL_TOP]],
-    soft: [[ROOF_START, [232, 133.4], [246, 135.2], ROOF_TOP], [ROOF_TOP, [297, 135.2], [349, 122.8], DECK], [DECK, [415, 104.8], [435, 102.8], TAIL_TOP]],
+    drawn: [[ROOF_START, [232, 133.4], [246, 135.2], ROOF_TOP], [ROOF_TOP, [297, 135.2], [349, 122.8], DECK], [DECK, [415, 104.8], [435, 102.8], TAIL_TOP]],
     curved: [[ROOF_START, [232, 133.4], [246, 135.2], ROOF_TOP], [ROOF_TOP, [325, 135.2], [402, 122], TAIL_TOP]],
   },
   tail: {
     straight: [[TAIL_TOP, REAR], [REAR, REAR_LOW]],
-    soft: [[TAIL_TOP, [454, 91.6]], [[454, 91.6], [470.6, 74]], [[470.6, 74], [468.6, 44]], [[468.6, 44], REAR_LOW]],
+    drawn: [[TAIL_TOP, [454, 91.6]], [[454, 91.6], [470.6, 74]], [[470.6, 74], [468.6, 44]], [[468.6, 44], REAR_LOW]],
     curved: [[TAIL_TOP, [465, 99], [471.2, 88], REAR], [REAR, [471.2, 50], [468, 30], REAR_LOW]],
   },
+}
+
+/**
+ * Where the simpler ends are cut so all three have the same pieces to blend:
+ * [segment, position along it], last segment first.
+ */
+const CUTS: Record<LinePart, [number, number][]> = {
+  nose: [[1, 0.45], [0, 0.64]],
+  hood: [],
+  windshield: [],
+  roof: [[1, 0.7]],
+  tail: [[1, 0.5], [0, 0.35]],
 }
 
 const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
@@ -149,6 +185,13 @@ export interface OutlinePart {
   segments: Bezier[]
 }
 
+const lerpBezier = (a: Bezier, b: Bezier, t: number): Bezier => ({
+  p0: lerp(a.p0, b.p0, t),
+  c1: lerp(a.c1, b.c1, t),
+  c2: lerp(a.c2, b.c2, t),
+  p1: lerp(a.p1, b.p1, t),
+})
+
 function rawParts(lines: Lines, w: Warp): OutlinePart[] {
   const at = ([x, y]: XY): Point => ({ x: w.x(x), y: w.y(y) })
   // Where two curves meet smoothly over an axle, both handles use the stretch at
@@ -159,17 +202,24 @@ function rawParts(lines: Lines, w: Warp): OutlinePart[] {
     const e = at([node[0] + 1, node[1] + 1])
     return { x: o.x + (h[0] - node[0]) * (e.x - o.x), y: o.y + (h[1] - node[1]) * (e.y - o.y) }
   }
-  return LINE_PARTS.map(({ key }) => ({
-    part: key,
-    segments: PARTS[key][lines[key]].map((s): Bezier => {
+  const toMeters = (segs: Seg[]) =>
+    segs.map((s): Bezier => {
       if (s.length === 4) return { p0: at(s[0]), c1: handle(s[1], s[0]), c2: handle(s[2], s[3]), p1: at(s[3]) }
       const [a, b] = [at(s[0]), at(s[1])]
       return { p0: a, c1: lerp(a, b, 1 / 3), c2: lerp(a, b, 2 / 3), p1: b }
-    }),
-  }))
+    })
+  // Blending happens in meters, after stretching, so "straight" stays straight.
+  return LINE_PARTS.map(({ key }) => {
+    const { straight, drawn, curved } = PARTS[key]
+    const v = lines[key] / LINE_MAX
+    const end = toMeters(v < 0.5 ? straight : curved)
+    for (const [i, t] of CUTS[key]) end.splice(i, 1, ...split(end[i], t))
+    const mid = toMeters(drawn)
+    return { part: key, segments: mid.map((m, i) => lerpBezier(m, end[i], Math.abs(v - 0.5) * 2)) }
+  })
 }
 
-const CORNER_M: Record<Corners, number> = { sharp: 0.018, rounded: 0.075 }
+const CORNER_M = { sharp: 0.018, rounded: 0.11 }
 
 /** Rounds every corner between segments; smooth joints pass through untouched. */
 function roundCorners(parts: OutlinePart[], radius: number): OutlinePart[] {
@@ -224,6 +274,9 @@ function sample(parts: OutlinePart[], n = 24): Point[] {
 const ARCH_GAP = 0.04 // tire → arch clearance, meters
 
 export interface CoupeGeometry extends Geometry {
+  params: CoupeParams
+  /** Top of the line between the two side windows. */
+  pillarTop: Point
   lines: Lines
   /** The drawn outline, split by part, corners rounded. */
   parts: OutlinePart[]
@@ -240,11 +293,43 @@ export const COUPE_SHAPE: Shape = {
   rear: sheetV(REAR[1]),
 }
 
-export function buildCoupe(p: Params, lines: Lines = DEFAULT_LINES): CoupeGeometry {
+/**
+ * Side windows: the windshield and roof lines moved inward by the pillar, down to
+ * the beltline. They follow every bend because they are made from the outline.
+ */
+function sideWindow(raw: OutlinePart[], w: Warp): { window: Point[]; pillarTop: Point } {
+  const top = sample(raw.filter((x) => x.part === 'windshield' || x.part === 'roof'))
+  const sill = w.y(SHEET.belt)
+  const [crown, tip] = [w.x(ROOF_TOP[0]), w.x(356)]
+  const inset: Point[] = []
+  for (let i = 1; i < top.length - 1; i++) {
+    const [a, b, c] = [top[i - 1], top[i], top[i + 1]]
+    const len = gap(a, c)
+    if (len < 1e-9) continue
+    // The rear pillar is thicker than the windshield frame.
+    const d = 0.05 + 0.035 * Math.min(1, Math.max(0, (b.x - crown) / (tip - crown)))
+    const p = { x: b.x + ((c.y - a.y) / len) * d, y: b.y - ((c.x - a.x) / len) * d }
+    if (p.y <= sill || p.x > tip) continue
+    if (inset.length && p.x <= inset[inset.length - 1].x) continue
+    inset.push(p)
+  }
+  const p0 = inset[0]
+  const p1 = inset[1]
+  const start = { x: p0.x - ((p0.y - sill) * (p1.x - p0.x)) / Math.max(1e-6, p1.y - p0.y), y: sill }
+  const window = [start, ...inset, { x: w.x(342), y: w.y(102.4) }]
+  const px = w.x(274)
+  const k = inset.findIndex((p) => p.x >= px)
+  const pillarTop = k > 0 ? lerp(inset[k - 1], inset[k], (px - inset[k - 1].x) / (inset[k].x - inset[k - 1].x)) : p0
+  return { window, pillarTop }
+}
+
+/** Muscle and SUV have no cabin width; a coupe without one keeps the drawing's ratio. */
+export function buildCoupe(params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES): CoupeGeometry {
+  const p: CoupeParams = { ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }
   const w = warp(p)
   const at = ([x, y]: XY): Point => ({ x: w.x(x), y: w.y(y) })
   const raw = rawParts(lines, w)
-  const parts = roundCorners(raw, CORNER_M[lines.corners])
+  const parts = roundCorners(raw, CORNER_M.sharp + (CORNER_M.rounded - CORNER_M.sharp) * (lines.corners / LINE_MAX))
   const length = p.frontOverhang + p.wheelbase + p.rearOverhang
   const hardpoints: LabHardpoints = {
     frontBumper: at(NOSE),
@@ -270,7 +355,7 @@ export function buildCoupe(p: Params, lines: Lines = DEFAULT_LINES): CoupeGeomet
     hardpoints,
     outline: parts.flatMap((x) => x.segments),
     samples: sample(raw),
-    window: [],
+    ...sideWindow(raw, w),
     belt: [],
     arch: { gap: ARCH_GAP },
     lines,
@@ -281,7 +366,7 @@ export function buildCoupe(p: Params, lines: Lines = DEFAULT_LINES): CoupeGeomet
 // ── Checks ───────────────────────────────────────────────────────────────
 
 /** Parts of the drawing a failed check turns red. */
-export type Mark = LinePart | 'arches' | 'sill' | 'wheels' | 'length' | 'width' | 'cabin'
+export type Mark = LinePart | 'arches' | 'sill' | 'wheels' | 'length' | 'width' | 'cabin' | 'cabinWidth'
 
 export interface CoupeCheck extends Check {
   /** What the rule protects, in plain words. */
@@ -297,7 +382,7 @@ function minAbove(samples: Point[], x0: number, x1: number) {
   return y
 }
 
-export function coupeChecks(g: Geometry, box: { length: number; width: number }): CoupeCheck[] {
+export function coupeChecks(g: CoupeGeometry, box: { length: number; width: number }): CoupeCheck[] {
   const h = g.hardpoints
   const p = g.params
   const drop = h.roofEnd.y - h.tailTop.y
@@ -341,6 +426,11 @@ export function coupeChecks(g: Geometry, box: { length: number; width: number })
       kind: 'signature', label: 'Low cabin, up to 38% of the height', marks: ['cabin'],
       why: 'A taller cabin starts to look like a sedan or an SUV.',
       pass: cabin <= 0.38, value: `${Math.round(cabin * 100)}%`,
+    },
+    {
+      kind: 'signature', label: 'Cabin narrower than the body', marks: ['cabinWidth'],
+      why: 'A coupe needs shoulders: at least 0.2 wheels of body on each side of the cabin.',
+      pass: p.width - p.cabinWidth >= 0.4 * UNIT_M - 1e-9, value: `${((p.width - p.cabinWidth) / 2 / UNIT_M).toFixed(2)} wheels`,
     },
     {
       kind: 'wheel', label: 'Body covers the wheels', marks: ['arches'],

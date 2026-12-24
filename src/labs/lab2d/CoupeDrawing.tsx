@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
-import { UNIT_M, mToUnits, type Point } from '../../core'
-import { warp, type CoupeGeometry, type Mark, type Warp } from './coupe'
+import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
+import { APP_LIMITS, type Limit } from './appLimits'
+import { warp, type CoupeGeometry, type CoupeParams, type Mark, type Warp } from './coupe'
 import { formatUnits } from './format'
 
 // Technical drawing of the coupe: side, front and rear at one scale, on a wheel
@@ -23,10 +24,6 @@ const n = (v: number) => v.toFixed(4)
 // ── Details, in sheet centimeters (see coupe.ts) ─────────────────────────
 
 const SIDE = {
-  cabin: [
-    'M 165,98 C 183,108.8 202,119.6 222,125 C 238,129.2 255,130 271,128.6 C 301,126 331,119 356,110.6 L 342,102.4 C 297,99.6 227,98.4 165,98 Z',
-    'M 274,128.4 L 283,99.8',
-  ],
   rest: [
     'M 171,98 C 165.6,80 164.6,56 167,34 Q 168,25 176,25 L 269,25 Q 280,25 286,34 L 298,54 Q 301,60 299.6,67 C 297,80 291,91 283,99.8',
     'M 10.6,64 L 44,77.6 L 37,69 L 18,61.4 Z',
@@ -59,11 +56,13 @@ const REAR = {
     'M 62,29 L 80,29 L 78,22.6 L 64,22.6 Z',
   ],
 }
+const MIRROR_FOOT = 63.5 // where the mirror leaves the cabin
 const MIRROR = 'M 63.5,100.6 L 72,103 L 74,109.6 L 90,109.6 L 93.6,105 L 90,100.6 L 74,100 Z'
+const SHEET_CABIN_Y = 100
 const TIRE = { outer: 90, width: 26 }
 
-const mapPath = (d: string, fx: (x: number) => number, fy: (y: number) => number) =>
-  d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_, x: string, y: string) => `${n(fx(Number(x)))},${n(-fy(Number(y)))}`)
+const mapPath = (d: string, fx: (x: number, y: number) => number, fy: (y: number) => number) =>
+  d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_, x: string, y: string) => `${n(fx(Number(x), Number(y)))},${n(-fy(Number(y)))}`)
 
 // ── Views ────────────────────────────────────────────────────────────────
 
@@ -71,11 +70,17 @@ interface CarProps {
   g: CoupeGeometry
   marks: ReadonlySet<Mark>
   ink: string
+  /** The default car: filled, with heavier lines, so it reads behind the edited one. */
+  ghost?: boolean
 }
+
+const GHOST_FILL = { fill: BLUE, fillOpacity: 0.4, stroke: 'none' } as const
+const weights = (ghost?: boolean) => (ghost ? { bold: 0.032, fine: 0.02, strokeOpacity: 0.4 } : { bold: 0.021, fine: 0.013, strokeOpacity: 1 })
 
 const pt = (p: Point) => `${n(p.x)},${n(-p.y)}`
 
-function SideView({ g, marks, ink }: CarProps) {
+function SideView({ g, marks, ink, ghost }: CarProps) {
+  const { bold, fine, strokeOpacity } = weights(ghost)
   const clip = useId()
   const w = warp(g.params)
   const h = g.hardpoints
@@ -93,26 +98,33 @@ function SideView({ g, marks, ink }: CarProps) {
   const body = `M ${pt(first)} ${curves} L ${pt(at(h.rearAxleX + dx))} ${arc(h.rearAxleX)} L ${pt(at(h.frontAxleX + dx))} ${arc(h.frontAxleX)} Z`
   const detail = (d: string) => mapPath(d, w.x, w.y)
 
+  const [sill, pillar] = [w.x(283), w.y(99.8)]
+
   return (
-    <g fill="none" strokeLinejoin="round" strokeLinecap="round">
+    <g fill="none" strokeLinejoin="round" strokeLinecap="round" strokeOpacity={strokeOpacity}>
+      {ghost && (
+        <g {...GHOST_FILL}>
+          <path d={body} />
+          <circle cx={h.frontAxleX} cy={-r} r={r} />
+          <circle cx={h.rearAxleX} cy={-r} r={r} />
+        </g>
+      )}
       <clipPath id={clip}>
         <path d={body} />
       </clipPath>
-      <g strokeWidth={0.013} clipPath={`url(#${clip})`}>
+      <g strokeWidth={fine} clipPath={`url(#${clip})`}>
         {SIDE.rest.map((d) => (
           <path key={d} d={detail(d)} stroke={ink} />
         ))}
-        {SIDE.cabin.map((d) => (
-          <path key={d} d={detail(d)} stroke={color('cabin')} />
-        ))}
+        <path d={`M ${g.window.map(pt).join(' L ')} Z M ${pt(g.pillarTop)} L ${pt({ x: sill, y: pillar })}`} stroke={color('cabin')} />
       </g>
-      <g strokeWidth={0.021}>
+      <g strokeWidth={bold}>
         <path stroke={color('sill')} d={`M ${pt(first)} L ${pt(at(h.frontAxleX - dx))} M ${pt(at(h.frontAxleX + dx))} L ${pt(at(h.rearAxleX - dx))} M ${pt(at(h.rearAxleX + dx))} L ${pt(last)}`} />
         {[h.frontAxleX, h.rearAxleX].map((x, i) => (
           <g key={i}>
             <path stroke={color('arches')} d={`M ${pt(at(x + dx))} ${arc(x)}`} />
             <circle cx={x} cy={-r} r={r - 0.008} stroke={color('wheels')} />
-            <circle cx={x} cy={-r} r={r * 0.7} stroke={color('wheels')} strokeWidth={0.013} />
+            <circle cx={x} cy={-r} r={r * 0.7} stroke={color('wheels')} strokeWidth={fine} />
           </g>
         ))}
         {g.parts.map(({ part, segments }) => (
@@ -123,45 +135,51 @@ function SideView({ g, marks, ink }: CarProps) {
   )
 }
 
-function EndView({ g, marks, ink, art }: CarProps & { art: typeof FRONT }) {
+function EndView({ g, marks, ink, ghost, art }: CarProps & { art: typeof FRONT }) {
+  const { bold, fine, strokeOpacity } = weights(ghost)
   const w: Warp = warp(g.params)
   const d = (path: string) => mapPath(path, w.z, w.y)
-  const outer = w.z(TIRE.outer)
+  // Mirrors keep their size and move with the cabin.
+  const foot = w.z(MIRROR_FOOT, SHEET_CABIN_Y)
+  const mirror = mapPath(MIRROR, (z) => foot + (z - MIRROR_FOOT) * 0.0092, w.y)
+  const outer = w.z(TIRE.outer, 0)
   const inner = outer - (TIRE.width / 70) * g.params.wheelDiameter
   const gc = n(-g.params.rideHeight)
   const outline = marks.has('width') ? RED : ink
+  const tire = `M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${gc}`
   const half = (
     <>
-      <path d={d(art.body)} strokeWidth={0.021} stroke={outline} />
-      <path d={`M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${gc}`} strokeWidth={0.021} stroke={marks.has('wheels') ? RED : ink} />
-      <path d={d(MIRROR)} stroke={ink} />
+      {ghost && <path d={`${d(art.body)} Z ${tire} Z`} {...GHOST_FILL} />}
+      <path d={d(art.body)} strokeWidth={bold} stroke={outline} />
+      <path d={tire} strokeWidth={bold} stroke={marks.has('wheels') ? RED : ink} />
+      <path d={mirror} stroke={ink} />
       {art.rest.map((p) => (
         <path key={p} d={d(p)} stroke={ink} />
       ))}
       {art.cabin.map((p) => (
-        <path key={p} d={d(p)} stroke={marks.has('cabin') ? RED : ink} />
+        <path key={p} d={d(p)} stroke={marks.has('cabin') || marks.has('cabinWidth') ? RED : ink} />
       ))}
     </>
   )
   return (
-    <g fill="none" strokeWidth={0.013} strokeLinejoin="round" strokeLinecap="round">
+    <g fill="none" strokeWidth={fine} strokeLinejoin="round" strokeLinecap="round" strokeOpacity={strokeOpacity}>
       <g>{half}</g>
       <g transform="scale(-1 1)">{half}</g>
     </g>
   )
 }
 
-function Views({ g, marks, ink }: CarProps) {
+function Views(car: CarProps) {
   return (
     <>
-      <g transform={`translate(${-g.params.frontOverhang} 0)`}>
-        <SideView g={g} marks={marks} ink={ink} />
+      <g transform={`translate(${-car.g.params.frontOverhang} 0)`}>
+        <SideView {...car} />
       </g>
       <g transform={`translate(${FRONT_X} ${LOWER_GROUND})`}>
-        <EndView g={g} marks={marks} ink={ink} art={FRONT} />
+        <EndView {...car} art={FRONT} />
       </g>
       <g transform={`translate(${REAR_X} ${LOWER_GROUND})`}>
-        <EndView g={g} marks={marks} ink={ink} art={REAR} />
+        <EndView {...car} art={REAR} />
       </g>
     </>
   )
@@ -201,6 +219,19 @@ interface DimProps {
   base: number
   unit?: string
   red?: boolean
+  /** App limits for this measure, wheel units, and which end moves. */
+  limit?: Limit
+  moves?: 'a' | 'b' | 'both'
+}
+
+/** Where the moving end of a measure may travel in the main app. */
+function travel({ a, b, limit, moves = 'b' }: DimProps): [number, number][] {
+  if (!limit) return []
+  const [lo, hi] = limit.map(unitsToM)
+  if (moves === 'a') return [[b - hi, b - lo]]
+  if (moves === 'b') return [[a + lo, a + hi]]
+  const c = (a + b) / 2
+  return [[c - hi / 2, c - lo / 2], [c + lo / 2, c + hi / 2]]
 }
 
 /** "4.2 wheels (+0.2)": the measure, and in blue what changed against the default. */
@@ -224,10 +255,18 @@ function Measure({ value, base, unit, red }: Pick<DimProps, 'value' | 'base' | '
 }
 
 const TICK = 0.03
-function HDim({ a, b, at, ...m }: DimProps) {
+const LIMIT = { stroke: BLUE, fill: 'none' } as const
+function HDim(props: DimProps) {
+  const { a, b, at, ...m } = props
   const c = m.red ? RED : '#525252'
   return (
     <g>
+      {travel(props).map(([p, q]) => (
+        <g key={p} {...LIMIT}>
+          <path d={`M ${n(p)},${n(at)} L ${n(q)},${n(at)}`} strokeWidth={0.05} strokeOpacity={0.25} />
+          <path d={`M ${n(p)},${n(at - 0.045)} l 0,0.09 M ${n(q)},${n(at - 0.045)} l 0,0.09`} strokeWidth={0.014} />
+        </g>
+      ))}
       <path d={`M ${n(a)},${n(at)} L ${n(b)},${n(at)} M ${n(a)},${n(at - TICK)} l 0,${2 * TICK} M ${n(b)},${n(at - TICK)} l 0,${2 * TICK}`} stroke={c} strokeWidth={0.007} />
       <Label x={(a + b) / 2} y={at + 0.115}>
         <Measure {...m} />
@@ -235,10 +274,17 @@ function HDim({ a, b, at, ...m }: DimProps) {
     </g>
   )
 }
-function VDim({ a, b, at, ...m }: DimProps) {
+function VDim(props: DimProps) {
+  const { a, b, at, ...m } = props
   const c = m.red ? RED : '#525252'
   return (
     <g>
+      {travel(props).map(([p, q]) => (
+        <g key={p} {...LIMIT}>
+          <path d={`M ${n(at)},${n(-p)} L ${n(at)},${n(-q)}`} strokeWidth={0.05} strokeOpacity={0.25} />
+          <path d={`M ${n(at - 0.045)},${n(-p)} l 0.09,0 M ${n(at - 0.045)},${n(-q)} l 0.09,0`} strokeWidth={0.014} />
+        </g>
+      ))}
       <path d={`M ${n(at)},${n(-a)} L ${n(at)},${n(-b)} M ${n(at - TICK)},${n(-a)} l ${2 * TICK},0 M ${n(at - TICK)},${n(-b)} l ${2 * TICK},0`} stroke={c} strokeWidth={0.007} />
       <Label x={at + 0.05} y={-(a + b) / 2 + 0.025} anchor="start">
         <Measure {...m} />
@@ -247,7 +293,8 @@ function VDim({ a, b, at, ...m }: DimProps) {
   )
 }
 
-function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark> }) {
+function Measures({ g, base, marks, limits }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark>; limits: boolean }) {
+  const lim = (k: keyof CoupeParams) => (limits ? APP_LIMITS.sizes[k] : undefined)
   const p = g.params
   const d = base.params
   const h = g.hardpoints
@@ -257,16 +304,19 @@ function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; m
   const belt = p.rideHeight + p.bodyHeight
   return (
     <g>
-      <HDim a={front} b={0} at={0.13} value={p.frontOverhang} base={d.frontOverhang} />
-      <HDim a={0} b={p.wheelbase} at={0.13} value={p.wheelbase} base={d.wheelbase} unit=" wheels" red={marks.has('wheels')} />
-      <HDim a={p.wheelbase} b={rear} at={0.13} value={p.rearOverhang} base={d.rearOverhang} />
+      <HDim a={front} b={0} at={0.13} value={p.frontOverhang} base={d.frontOverhang} limit={lim('frontOverhang')} moves="a" />
+      <HDim a={0} b={p.wheelbase} at={0.13} value={p.wheelbase} base={d.wheelbase} limit={lim('wheelbase')} unit=" wheels" red={marks.has('wheels')} />
+      <HDim a={p.wheelbase} b={rear} at={0.13} value={p.rearOverhang} base={d.rearOverhang} limit={lim('rearOverhang')} />
       <HDim a={front} b={rear} at={0.36} value={h.length} base={base.hardpoints.length} unit=" wheels long" red={marks.has('length')} />
-      <VDim a={0} b={p.rideHeight} at={col} value={p.rideHeight} base={d.rideHeight} red={marks.has('sill')} />
-      <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} />
-      <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} red={marks.has('cabin')} />
+      <VDim a={0} b={p.rideHeight} at={col} value={p.rideHeight} base={d.rideHeight} limit={lim('rideHeight')} red={marks.has('sill')} />
+      <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} limit={lim('bodyHeight')} />
+      <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} limit={lim('cabinHeight')} red={marks.has('cabin')} />
       <VDim a={0} b={h.height} at={col + 0.95 * U} value={h.height} base={base.hardpoints.height} />
       {[FRONT_X, REAR_X].map((x) => (
-        <HDim key={x} a={x - p.width / 2} b={x + p.width / 2} at={LOWER_GROUND + 0.13} value={p.width} base={d.width} unit=" wheels wide" red={marks.has('width')} />
+        <g key={x}>
+          <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={LOWER_GROUND + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" limit={lim('cabinWidth')} moves="both" red={marks.has('cabinWidth')} />
+          <HDim a={x - p.width / 2} b={x + p.width / 2} at={LOWER_GROUND + 0.36} value={p.width} base={d.width} unit=" wheels wide" limit={lim('width')} moves="both" red={marks.has('width')} />
+        </g>
       ))}
       <Label x={0} y={-p.wheelDiameter / 2 + 0.025}>
         <Measure value={p.wheelDiameter} base={d.wheelDiameter} />
@@ -309,6 +359,7 @@ export interface Layers {
   base: boolean
   hardpoints: boolean
   measures: boolean
+  limits: boolean
 }
 
 const NO_MARKS: ReadonlySet<Mark> = new Set()
@@ -327,12 +378,10 @@ export function CoupeDrawing({ g, base, marks, show }: { g: CoupeGeometry; base:
         <line x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={LOWER_GROUND} y2={LOWER_GROUND} />
       </g>
       {show.base && (
-        <g opacity={0.4}>
-          <Views g={base} marks={NO_MARKS} ink={BLUE} />
-        </g>
+        <Views g={base} marks={NO_MARKS} ink={BLUE} ghost />
       )}
       <Views g={g} marks={marks} ink={INK} />
-      {show.measures && <Measures g={g} base={base} marks={marks} />}
+      {show.measures && <Measures g={g} base={base} marks={marks} limits={show.limits} />}
       {show.hardpoints && <Hardpoints g={g} />}
     </svg>
   )

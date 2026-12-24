@@ -18,7 +18,7 @@ import {
   type Shape,
 } from './model'
 import { BOX_MAX_M, unitsToM, type ArchetypePreset } from '../../core'
-import { buildCoupe, coupeChecks, COUPE_SHAPE, COUPE_UNITS, paramsFromUnits, type Lines } from './coupe'
+import { buildCoupe, coupeChecks, COUPE_SHAPE, COUPE_UNITS, paramsFromUnits, type CoupeGeometry, type Lines } from './coupe'
 import { REFERENCES } from './references'
 
 const C = true // corner
@@ -33,7 +33,7 @@ const coupe: ArchetypeDef = {
   defaultWidth: unitsToM(COUPE_UNITS.width),
   base: { shape: COUPE_SHAPE, params: paramsFromUnits(COUPE_UNITS) },
   draw: buildCoupe,
-  checks: (g) => coupeChecks(g, BOX_MAX_M),
+  checks: (g) => coupeChecks(g as CoupeGeometry, BOX_MAX_M), // always built by buildCoupe
 }
 
 const muscle: ArchetypeDef = {

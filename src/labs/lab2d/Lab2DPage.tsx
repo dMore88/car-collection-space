@@ -1,46 +1,54 @@
 import { useMemo, useState } from 'react'
 import { BOX_MAX_M, SCALE, UNIT_M, mToScaleCm, mToUnits, unitsToM } from '../../core'
+import { APP_LIMITS, type Limit } from './appLimits'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
   COUPE_RANGE,
   COUPE_UNITS,
   DEFAULT_LINES,
+  LINE_MAX,
   LINE_PARTS,
-  LINE_STYLES,
   buildCoupe,
   coupeChecks,
   paramsFromUnits,
-  type Corners,
+  type CoupeParams,
+  type LineKey,
   type Lines,
+  type CoupeCheck,
   type Mark,
 } from './coupe'
 import { formatUnits } from './format'
-import { ARCHETYPE_IDS, ARCHETYPES, LAB_LIMITS_UNITS, PRESETS, labRanges, sweep, toCoreHardpoints, uniqueness, type Params } from './index'
+import { ARCHETYPE_IDS, ARCHETYPES, LAB_LIMITS_UNITS, PRESETS, labRanges, sweep, toCoreHardpoints, uniqueness } from './index'
 
 // 2D Shape Lab: one base drawing per archetype. Sliders stretch it in wheel
 // steps, line controls bend it, and any broken rule turns its part red.
 // Coupe only for now: Muscle and SUV still need their own base drawing.
 
-type Units = Record<keyof Params, number>
+type Units = Record<keyof CoupeParams, number>
 
-const SLIDERS: { key: keyof Params; label: string }[] = [
+const SLIDERS: { key: keyof CoupeParams; label: string }[] = [
   { key: 'wheelbase', label: 'Wheelbase' },
   { key: 'frontOverhang', label: 'Front overhang' },
   { key: 'rearOverhang', label: 'Rear overhang' },
   { key: 'rideHeight', label: 'Ride height' },
   { key: 'bodyHeight', label: 'Body height' },
   { key: 'cabinHeight', label: 'Cabin height' },
-  { key: 'width', label: 'Width' },
+  { key: 'width', label: 'Body width' },
+  { key: 'cabinWidth', label: 'Cabin width' },
   { key: 'wheelDiameter', label: 'Wheel size' },
 ]
 const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'base', label: 'Default car (blue)' },
+  { key: 'limits', label: `App editor limits${APP_LIMITS.simulated ? ' (simulated)' : ''}` },
   { key: 'measures', label: 'Measures' },
   { key: 'hardpoints', label: 'Hardpoints' },
   { key: 'grid', label: 'Wheel grid' },
 ]
 const KIND_LABEL = { signature: 'Is it still a coupe?', wheel: 'Do the wheels fit?', fit: 'Does it fit the display box?' } as const
-const CORNERS: Corners[] = ['sharp', 'rounded']
+const LINE_CONTROLS: { key: LineKey; label: string; ends: [string, string] }[] = [
+  ...LINE_PARTS.map((p) => ({ ...p, ends: ['straight', 'curved'] as [string, string] })),
+  { key: 'corners', label: 'Corners', ends: ['sharp', 'rounded'] },
+]
 
 const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
 const UNIQUE = uniqueness(ARCHETYPES.coupe, PRESETS.coupe.shape, PRESETS.coupe.params)
@@ -51,40 +59,67 @@ const roundDeep = (o: unknown): unknown =>
 
 const checksFor = (units: Units, lines: Lines) => coupeChecks(buildCoupe(paramsFromUnits(units), lines), BOX_MAX_M)
 
-function Stepper({ k, label, units, lines, onChange }: { k: keyof Params; label: string; units: Units; lines: Lines; onChange: (v: number) => void }) {
-  const { min, max, step } = COUPE_RANGE[k]
-  const value = units[k]
+interface StepperProps {
+  id: string
+  label: string
+  value: number
+  range: { min: number; max: number; step: number }
+  format: (v: number) => string
+  /** The rules at a given value of this control. */
+  checksAt: (v: number) => CoupeCheck[]
+  /** App editor limits, or null when hidden. */
+  limit: Limit | null
+  /** Names for the two ends of the slider. */
+  ends?: [string, string]
+  onChange: (v: number) => void
+}
+
+function Stepper({ id, label, value, range: { min, max, step }, format, checksAt, limit, ends, onChange }: StepperProps) {
   const go = (v: number) => onChange(round(Math.min(max, Math.max(min, v)), 2))
-  // Which steps break a rule. Rules this slider can't fix (broken at every step)
-  // are left out, so red always points at the slider to move.
-  const band = useMemo(() => {
-    const steps = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => checksFor({ ...units, [k]: round(min + i * step, 2) }, lines))
-    const fixable = steps[0].map((_, r) => steps.some((s) => s[r].pass))
-    return steps.map((s) => s.every((c, r) => c.pass || !fixable[r]))
-  }, [k, lines, max, min, step, units])
+  // Which steps break a rule. Rules this control can't fix (broken at every step)
+  // are left out, so red always points at the control to move.
+  const steps = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => checksAt(round(min + i * step, 2)))
+  const fixable = steps[0].map((_, r) => steps.some((s) => s[r].pass))
+  const band = steps.map((s) => s.every((c, r) => c.pass || !fixable[r]))
+  const pos = (v: number) => `${((v - min) / (max - min)) * 100}%`
   const button = 'h-7 w-7 shrink-0 rounded border border-neutral-300 text-base leading-none hover:bg-neutral-100 disabled:opacity-30'
   return (
     <div>
       <div className="flex items-baseline justify-between text-xs">
-        <label htmlFor={`s-${k}`} className="font-medium text-neutral-800">
+        <label htmlFor={id} className="font-medium text-neutral-800">
           {label}
         </label>
-        <output htmlFor={`s-${k}`} className="font-semibold tabular-nums">
-          {formatUnits(value)}
+        <output htmlFor={id} className="font-semibold tabular-nums">
+          {format(value)}
         </output>
       </div>
-      <div className="mt-1 flex items-center gap-2">
+      <div className="mt-1 flex items-start gap-2">
         <button type="button" className={button} aria-label={`${label}: less`} disabled={value <= min} onClick={() => go(value - step)}>
           −
         </button>
         <div className="min-w-0 flex-1">
-          <input id={`s-${k}`} type="range" className="block w-full accent-neutral-900" min={min} max={max} step={step} value={value} onChange={(e) => go(Number(e.target.value))} />
+          <input id={id} type="range" className="block w-full accent-neutral-900" min={min} max={max} step={step} value={value} onChange={(e) => go(Number(e.target.value))} />
           {/* One mark per step, centered under the thumb's travel */}
-          <div className="mt-0.5 flex justify-between px-[7px]" aria-hidden="true">
-            {band.map((ok, i) => (
-              <span key={i} className={`h-1.5 w-0.5 ${ok ? 'bg-neutral-300' : 'bg-red-500'}`} />
-            ))}
+          <div className="mx-[7px] mt-0.5" aria-hidden="true">
+            <div className="flex justify-between">
+              {band.map((ok, i) => (
+                <span key={i} className={`h-1.5 w-0.5 ${ok ? 'bg-neutral-300' : 'bg-red-500'}`} />
+              ))}
+            </div>
+            {limit && (
+              <div className="relative mt-0.5 h-2" title={`App editor: ${format(limit[0])} to ${format(limit[1])}`}>
+                <div className="absolute inset-y-0 border-x-2 border-blue-600" style={{ left: pos(limit[0]), right: `calc(100% - ${pos(limit[1])})` }}>
+                  <div className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-blue-600" />
+                </div>
+              </div>
+            )}
           </div>
+          {ends && (
+            <div className="flex justify-between text-[11px] leading-4 text-neutral-500">
+              <span>{ends[0]}</span>
+              <span>{ends[1]}</span>
+            </div>
+          )}
         </div>
         <button type="button" className={button} aria-label={`${label}: more`} disabled={value >= max} onClick={() => go(value + step)}>
           +
@@ -94,27 +129,13 @@ function Stepper({ k, label, units, lines, onChange }: { k: keyof Params; label:
   )
 }
 
-function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: readonly T[]; value: T; onChange: (v: T) => void }) {
-  return (
-    <div className="flex items-center justify-between gap-2" role="group" aria-label={label}>
-      <span className="text-xs font-medium text-neutral-800">{label}</span>
-      <div className="flex rounded bg-neutral-100 p-0.5">
-        {options.map((o) => (
-          <button key={o} type="button" aria-pressed={o === value} onClick={() => onChange(o)} className={`rounded px-2 py-1 text-xs capitalize ${o === value ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'}`}>
-            {o}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
+const LINE_RANGE = { min: 0, max: LINE_MAX, step: 1 }
 const heading = 'text-xs font-semibold text-neutral-900'
 
 export function Lab2DPage() {
   const [units, setUnits] = useState<Units>(COUPE_UNITS)
   const [lines, setLines] = useState<Lines>(DEFAULT_LINES)
-  const [show, setShow] = useState<Layers>({ base: true, measures: true, hardpoints: true, grid: true })
+  const [show, setShow] = useState<Layers>({ base: true, limits: true, measures: true, hardpoints: true, grid: true })
   const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
 
@@ -134,18 +155,20 @@ export function Lab2DPage() {
           wheels: units,
           lines,
           preset: { id: 'coupe', hardpoints: toCoreHardpoints(h), width: h.width },
+          cabinWidthM: g.params.cabinWidth,
           labLimitsM: Object.fromEntries(Object.entries(LAB_LIMITS_UNITS.coupe).map(([k, [a, b]]) => [k, [unitsToM(a), unitsToM(b)]])),
         }),
         null,
         2,
       ),
-    [h, lines, units],
+    [g, h, lines, units],
   )
   const sw = swept?.lines === lines ? swept.r : null
   const sizes: [string, number][] = [
     ['Length', h.length],
     ['Height', h.height],
-    ['Width', h.width],
+    ['Body width', h.width],
+    ['Cabin width', g.params.cabinWidth],
     ['Wheelbase', h.wheelbase],
   ]
 
@@ -166,29 +189,51 @@ export function Lab2DPage() {
           ))}
         </div>
 
-        <section className="space-y-3">
-          <h2 className={heading}>
-            Proportions <span className="font-normal text-neutral-500">in wheels, red steps break a rule</span>
-          </h2>
-          {SLIDERS.map((s) => (
-            <Stepper key={s.key} k={s.key} label={s.label} units={units} lines={lines} onChange={(v) => setUnits((u) => ({ ...u, [s.key]: v }))} />
-          ))}
-        </section>
-
-        <section className="space-y-2">
-          <h2 className={heading}>Lines</h2>
-          {LINE_PARTS.map(({ key, label }) => (
-            <Choice key={key} label={label} options={LINE_STYLES} value={lines[key]} onChange={(v) => setLines((l) => ({ ...l, [key]: v }))} />
-          ))}
-          <Choice label="Corners" options={CORNERS} value={lines.corners} onChange={(v) => setLines((l) => ({ ...l, corners: v }))} />
-        </section>
-
         <section className="space-y-1.5 text-xs">
           <h2 className={heading}>Show</h2>
           {LAYERS.map(({ key, label }) => (
             <label key={key} className="flex items-center gap-2">
               <input type="checkbox" className="accent-neutral-900" checked={show[key]} onChange={(e) => setShow((s) => ({ ...s, [key]: e.target.checked }))} /> {label}
             </label>
+          ))}
+        </section>
+
+        <section className="space-y-3">
+          <h2 className={heading}>
+            Proportions <span className="font-normal text-neutral-500">in wheels, red steps break a rule</span>
+          </h2>
+          {SLIDERS.map((s) => (
+            <Stepper
+              key={s.key}
+              id={`size-${s.key}`}
+              label={s.label}
+              value={units[s.key]}
+              range={COUPE_RANGE[s.key]}
+              format={formatUnits}
+              checksAt={(v) => checksFor({ ...units, [s.key]: v }, lines)}
+              limit={show.limits ? APP_LIMITS.sizes[s.key] : null}
+              onChange={(v) => setUnits((u) => ({ ...u, [s.key]: v }))}
+            />
+          ))}
+        </section>
+
+        <section className="space-y-3">
+          <h2 className={heading}>
+            Lines <span className="font-normal text-neutral-500">0 to {LINE_MAX}</span>
+          </h2>
+          {LINE_CONTROLS.map(({ key, label, ends }) => (
+            <Stepper
+              key={key}
+              id={`line-${key}`}
+              label={label}
+              value={lines[key]}
+              range={LINE_RANGE}
+              format={String}
+              checksAt={(v) => checksFor(units, { ...lines, [key]: v })}
+              limit={show.limits ? APP_LIMITS.lines[key] : null}
+              ends={ends}
+              onChange={(v) => setLines((l) => ({ ...l, [key]: v }))}
+            />
           ))}
         </section>
 

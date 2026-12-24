@@ -17,4 +17,4 @@ export {
   type Range,
 } from './archetypes'
 export { build, toCoreHardpoints, uniqueness, type ArchetypeId, type Check, type Geometry, type Hardpoints, type LabHardpoints, type Params, type Shape } from './model'
-export { DEFAULT_LINES, type Corners, type LinePart, type LineStyle, type Lines } from './coupe'
+export { DEFAULT_LINES, type CoupeParams, type LineKey, type LinePart, type Lines } from './coupe'
