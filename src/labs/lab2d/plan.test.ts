@@ -59,7 +59,10 @@ describe('the coupe from above', () => {
       expect(body[0]).toEqual({ x: 0, z: 0 })
       expect(body[body.length - 1].x).toBeCloseTo(c.points.rearBumper.x, 9)
       expect(Math.max(...body.map((p) => p.z))).toBeCloseTo(c.sizes.bodyWidth / 2, 9)
-      for (let i = 1; i < body.length; i++) expect(body[i].x - body[i - 1].x).toBeGreaterThan(-1e-9)
+      // One expect per car: thousands of them are what makes this slow.
+      let step = Infinity
+      for (let i = 1; i < body.length; i++) step = Math.min(step, body[i].x - body[i - 1].x)
+      expect(step).toBeGreaterThan(-1e-9)
       expect(body.every((p) => Number.isFinite(p.x) && p.z >= 0)).toBe(true)
     }
   })
