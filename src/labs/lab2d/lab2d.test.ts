@@ -62,10 +62,14 @@ describe('coupe drawing', () => {
     }
   })
 
-  it('6250 line combinations keep the hardpoints and pass every rule', () => {
-    expect(allLines).toHaveLength(6250)
+  it('there are 6250 line combinations to try', () => expect(allLines).toHaveLength(6250))
+
+  // One test per nose stop: all of them in one test is close to the time limit on a slow machine.
+  it.each(STOPS)('every line combination with nose %i keeps the hardpoints and passes every rule', (nose) => {
+    const some = allLines.filter((l) => l.nose === nose)
+    expect(some).toHaveLength(6250 / STOPS.length)
     const base = at({}).hardpoints
-    for (const lines of allLines) {
+    for (const lines of some) {
       const g = at({}, lines)
       expect(g.hardpoints).toEqual(base)
       expect(coupeChecks(g, BOX_MAX_M).filter((c) => !c.pass)).toEqual([])
