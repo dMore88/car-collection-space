@@ -4,7 +4,7 @@ import { BOX_MAX_M, mToScaleCm, mToUnits, UNIT_M, WHEEL_PRESETS_M } from '../../
 import type { ParamKey } from './params'
 import { PARAM_DEFS, PARAM_KEYS, RENDER_STYLES, useLab, VIEWS } from './params'
 import { STYLE_LABELS } from './materials'
-import { defaultDrawnCoupe } from './drawnDefault'
+import { defaultSculpt } from './sculptDefault'
 
 // Lab rims: the 3 presets plus 15" (= UNIT_M) for reference.
 const RIMS = { ...WHEEL_PRESETS_M, 15: UNIT_M }
@@ -216,10 +216,10 @@ function ModelBar() {
         </button>
       </div>
       <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">View</h2>
-      <div className="grid grid-cols-4 gap-1">
+      <div className="grid grid-cols-3 gap-1">
         {VIEWS.map((v) => (
           <button key={v} onClick={() => setView(v)} className={chip(v === view)}>
-            {v === '3/4' ? '3/4' : v[0].toUpperCase() + v.slice(1)}
+            {v[0].toUpperCase() + v.slice(1)}
           </button>
         ))}
       </div>
@@ -234,17 +234,19 @@ function ModelBar() {
 
 function DrawnInfo() {
   const { showBox, toggleBox } = useLab()
-  const { length, width, height } = defaultDrawnCoupe().views.hardpoints
+  const { sculpt, views } = defaultSculpt()
+  const { length, width, height } = views.hardpoints
   return (
     <section className="rounded bg-neutral-50 p-2 text-xs text-neutral-600">
       <p>
-        The coupe drawn in the 2D Lab, at its default size, in neutral clay. Wheels, arches and controls come in the next
-        pieces.
+        The 2D Lab's default coupe, sculpted from its 8 lines × 14 cuts, in clay. Wheels are placeholders. Glass, lamps and
+        grille are flat areas.
       </p>
       <p className="mt-2 tabular-nums">
         {m2(length)} × {m2(width)} × {m2(height)} m · {cm1(length)} × {cm1(width)} cm at 1:64
       </p>
-      <p className="mt-1 text-neutral-500">Blue line: front view and side view. Orange: rear view.</p>
+      <p className="mt-1 tabular-nums text-neutral-500">Built in {sculpt.ms.toFixed(0)} ms</p>
+      <p className="mt-1 text-neutral-500">Blue: side, front and top drawings. Orange: rear.</p>
       <label className="mt-1 flex items-center gap-1 text-neutral-500">
         <input type="checkbox" checked={showBox} onChange={toggleBox} /> Show box on ground
       </label>

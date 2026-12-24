@@ -46,7 +46,7 @@ const defaultLimits = () =>
 export const RENDER_STYLES = ['base', 'realistic', 'clay', 'glass'] as const
 export type RenderStyle = (typeof RENDER_STYLES)[number]
 
-export const VIEWS = ['3/4', 'side', 'front', 'rear'] as const
+export const VIEWS = ['3/4 front', '3/4 rear', 'side', 'front', 'rear', 'top'] as const
 export type View = (typeof VIEWS)[number]
 export type Model = 'drawn' | 'standin'
 
@@ -73,7 +73,7 @@ type LabState = {
 
 export const useLab = create<LabState>((set) => ({
   model: 'drawn',
-  view: '3/4',
+  view: '3/4 front',
   overlay: true,
   setModel: (model) => set({ model }),
   setView: (view) => set({ view }),

@@ -7,14 +7,10 @@ import type { ControlKey } from './controls'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { placeDetails } from './details'
 import { formatUnits } from './format'
-<<<<<<< HEAD
-import { endPath, mapPath, pt, sidePath } from './views'
-=======
 import { outlineY } from './model'
 import { coupePlan, halfWidthAt, tires, type TopPoint } from './plan'
 import { ANCHORS, anchorControls, isBend, isSizeAnchor, type AnchorKey, type SizeAnchor } from './points'
 import { endPath, followAnchors, mapPath, pt, sidePath } from './views'
->>>>>>> origin/main
 
 // Technical drawing of the coupe: side, top, front and rear at one scale, on a wheel
 // grid that never moves. The front axle is pinned to the grid, so the car grows
@@ -74,9 +70,6 @@ interface CarProps {
 const GHOST_FILL = { fill: BLUE, fillOpacity: 0.25, stroke: 'none' } as const
 const weights = (ghost?: boolean) => (ghost ? { bold: 0.032, fine: 0.02, strokeOpacity: 0.3 } : { bold: 0.021, fine: 0.013, strokeOpacity: 1 })
 
-<<<<<<< HEAD
-function SideView({ g, marks, ink, ghost }: CarProps) {
-=======
 // The eight lines as each view sees them. The center line, the sill and the floor are
 // already part of the outlines.
 const THIN = { strokeWidth: 0.007, strokeOpacity: 0.55 } as const
@@ -110,7 +103,6 @@ function Details({ g, faces, see }: { g: CoupeGeometry; faces: string[]; see: (p
 }
 
 function SideView({ g, marks, ink, ghost, lines }: CarProps) {
->>>>>>> origin/main
   const { bold, fine, strokeOpacity } = weights(ghost)
   const clip = useId()
   const w = warp(g.params)
@@ -177,10 +169,7 @@ function EndView({ g, marks, ink, ghost, lines, art }: CarProps & { art: EndArt 
   const gc = n(-g.params.rideHeight)
   const top = n(-w.y(tireTop(corners)))
   const body = endPath(g, art)
-<<<<<<< HEAD
-=======
   const face = art === FRONT ? 'front' : 'rear'
->>>>>>> origin/main
   const outline = marks.has('width') ? RED : ink
   const tire = `M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${top}`
   const half = (

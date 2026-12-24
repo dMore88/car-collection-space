@@ -3,15 +3,15 @@ import { Stage } from '../../shell/Stage'
 import { CoupeStandIn } from './CoupeStandIn'
 import { carFitsBox } from './limits'
 import { BOX_MAX_M, fitsBox } from '../../core'
-import { DrawingOverlay, DrawnCoupeMesh } from './DrawnCoupe'
-import { defaultDrawnCoupe } from './drawnDefault'
+import { SculptMesh, SculptOverlay } from './Sculpted'
+import { defaultSculpt } from './sculptDefault'
 import { ViewCamera } from './ViewCamera'
 import { Panel } from './Panel'
 import { useLab } from './params'
 import { useStyleMaterials } from './materials'
 import { StyleScene } from './styles'
 
-// 3D Lab: the drawn coupe from the 2D Lab (default), or the stand-in with free
+// 3D Lab: the 2D Lab's coupe sculpted in clay (default), or the stand-in with free
 // sliders, render style tests and limits.json export.
 export function Lab3DPage() {
   return (
@@ -32,15 +32,15 @@ function LabScene() {
   const fits = carFitsBox(params)
   if (model === 'drawn') {
     // Shape only: neutral clay, whatever style is picked for the stand-in.
-    const { views, loft } = defaultDrawnCoupe()
+    const { views, sculpt } = defaultSculpt()
     const { length, width, height } = views.hardpoints
     return (
       <>
         <StyleScene style="clay" />
         <ViewCamera view={view} length={length} height={height} />
-        <DrawnCoupeMesh loft={loft} />
-        {overlay && <DrawingOverlay views={views} loft={loft} />}
-        {showBox && <BoxFootprint cx={loft.toWorldX(length / 2)} ok={fitsBox(length, width)} />}
+        <SculptMesh sculpt={sculpt} />
+        {overlay && <SculptOverlay views={views} sculpt={sculpt} />}
+        {showBox && <BoxFootprint cx={sculpt.toWorldX(length / 2)} ok={fitsBox(length, width)} />}
       </>
     )
   }
