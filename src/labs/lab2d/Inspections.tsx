@@ -1,0 +1,168 @@
+// Top right corner of the drawing: one icon per list. The badge follows the car in real
+// time; "Run inspection" goes through the rules again, one at a time.
+
+import { useEffect, useState, type ReactNode } from 'react'
+import { SCALE, mToScaleCm, mToUnits } from '../../core'
+import type { CoupeCheck } from './coupe'
+import { formatUnits } from './format'
+
+type Kind = 'signature' | 'wheel'
+type Panel = Kind | 'measures'
+
+const TITLE: Record<Panel, string> = { signature: 'Car shape inspection', wheel: 'Car size inspection', measures: 'Measures' }
+const ICON: Record<Panel, ReactNode> = {
+  signature: (
+    <>
+      <path d="M2 15v-2.6c0-.6.4-1 1-1.2l3.6-.9C8.2 8.2 9.8 7 12.2 7c3 0 5.2 1.6 7 3.3l1.9.6c.6.2.9.6.9 1.2V15h-2M9 15h6M2 15h3" />
+      <circle cx="7" cy="15" r="2" />
+      <circle cx="17.5" cy="15" r="2" />
+    </>
+  ),
+  wheel: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="4.5" />
+      <path d="M12 7.5V12M12 12l4.3 1.4M12 12l2.6 3.6M12 12l-2.6 3.6M12 12l-4.3-1.4" />
+    </>
+  ),
+  measures: <path d="M2.5 8.5h19v7h-19zM6.5 8.5v3M10.2 8.5v4M13.8 8.5v3M17.5 8.5v4" />,
+}
+/** Time each rule takes in a run, ms. */
+const TURN = 320
+
+const statusOf = (rules: CoupeCheck[]) => {
+  const broken = rules.filter((c) => !c.pass).length
+  return { broken, text: broken ? `${broken} broken` : 'All OK' }
+}
+
+function Rule({ rule, state }: { rule: CoupeCheck; state: 'waiting' | 'checking' | 'done' }) {
+  if (state !== 'done')
+    return (
+      <li className={`-mx-2 flex gap-1.5 rounded px-2 py-0.5 ${state === 'checking' ? 'bg-blue-50 text-neutral-900' : 'text-neutral-400'}`}>
+        <span aria-hidden="true" className="w-3 shrink-0">
+          {state === 'checking' ? '›' : '·'}
+        </span>
+        {rule.label}
+      </li>
+    )
+  return (
+    <li className="py-0.5">
+      <div className={`flex gap-1.5 ${rule.pass ? 'text-neutral-900' : 'font-semibold text-red-600'}`}>
+        <span className={`w-3 shrink-0 ${rule.pass ? 'text-green-700' : ''}`}>
+          <span aria-hidden="true">{rule.pass ? '✓' : '✗'}</span>
+          <span className="sr-only">{rule.pass ? 'OK: ' : 'Broken: '}</span>
+        </span>
+        <span className="flex-1">{rule.label}</span>
+        <span className="max-w-[45%] text-right tabular-nums">{rule.value}</span>
+      </div>
+      {!rule.pass && <p className="pl-[18px] text-neutral-600">{rule.why}</p>}
+    </li>
+  )
+}
+
+export function Inspections({ checks, sizes }: { checks: CoupeCheck[]; sizes: [label: string, meters: number][] }) {
+  const [open, setOpen] = useState<Panel | null>(null)
+  /** How many rules the run has painted; null when nothing runs. */
+  const [turn, setTurn] = useState<number | null>(null)
+  const rulesOf = (kind: Kind) => checks.filter((c) => c.kind === kind)
+  const rules = open && open !== 'measures' ? rulesOf(open) : []
+
+  const total = rules.length
+  useEffect(() => {
+    if (turn === null) return
+    const id = setTimeout(() => setTurn(turn + 1 >= total ? null : turn + 1), TURN)
+    return () => clearTimeout(id)
+  }, [turn, total])
+
+  const show = (panel: Panel | null) => {
+    setTurn(null)
+    setOpen(panel)
+  }
+  const run = () => {
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setTurn(0)
+  }
+  const status = statusOf(rules)
+
+  return (
+    <div
+      className="absolute right-4 top-4 flex max-h-[calc(100%-2rem)] flex-col items-end gap-3 text-xs"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') show(null)
+      }}
+    >
+      <div className="flex gap-2.5">
+        {(['signature', 'wheel', 'measures'] as const).map((panel) => {
+          const { broken, text } = panel === 'measures' ? { broken: 0, text: '' } : statusOf(rulesOf(panel))
+          const running = turn !== null && open === panel
+          const red = broken > 0 && !running
+          return (
+            <button
+              key={panel}
+              type="button"
+              title={TITLE[panel]}
+              aria-label={text && !running ? `${TITLE[panel]}: ${text}` : TITLE[panel]}
+              aria-expanded={open === panel}
+              onClick={() => show(open === panel ? null : panel)}
+              className={`relative flex h-10 w-10 items-center justify-center rounded-lg border ${red ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-white text-neutral-900 hover:bg-neutral-50'} ${open === panel ? 'border-neutral-900' : red ? 'border-red-600' : 'border-neutral-300'}`}
+            >
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {ICON[panel]}
+              </svg>
+              {text && (
+                <span aria-hidden="true" className={`absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full text-[11px] font-semibold leading-none text-white ${running ? 'bg-neutral-500' : red ? 'bg-red-600' : 'bg-green-700'}`}>
+                  {running ? '…' : broken || '✓'}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {open && (
+        <section aria-label={TITLE[open]} className="min-h-0 w-80 overflow-y-auto rounded-lg border border-neutral-300 bg-white px-4 py-3.5 shadow-lg">
+          <h2 className="mb-2 flex justify-between font-semibold">
+            {TITLE[open]}
+            {open !== 'measures' && (
+              <span aria-live="polite" className={turn !== null ? 'text-neutral-500' : status.broken ? 'text-red-600' : 'text-green-700'}>
+                {turn !== null ? 'Checking…' : status.text}
+              </span>
+            )}
+          </h2>
+          {open === 'measures' ? (
+            <table className="w-full tabular-nums">
+              <thead>
+                <tr className="text-right text-neutral-500">
+                  <td />
+                  <th scope="col" className="py-1 font-normal">Wheels</th>
+                  <th scope="col" className="py-1 font-normal">Real</th>
+                  <th scope="col" className="py-1 font-normal">1:{SCALE}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sizes.map(([label, m]) => (
+                  <tr key={label} className="border-t border-neutral-100 text-right">
+                    <th scope="row" className="py-1 text-left font-normal">{label}</th>
+                    <td className="font-semibold">{formatUnits(mToUnits(m))}</td>
+                    <td className="text-neutral-600">{m.toFixed(2)} m</td>
+                    <td className="text-neutral-600">{mToScaleCm(m).toFixed(1)} cm</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <>
+              <ul className="space-y-0.5">
+                {rules.map((rule, i) => (
+                  <Rule key={rule.label} rule={rule} state={turn === null || i < turn ? 'done' : i === turn ? 'checking' : 'waiting'} />
+                ))}
+              </ul>
+              <button type="button" aria-disabled={turn !== null} onClick={() => turn === null && run()} className="mt-3 w-full rounded border border-neutral-300 px-2 py-1.5 hover:bg-neutral-50 aria-disabled:opacity-40">
+                Run inspection
+              </button>
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}

@@ -3,7 +3,7 @@ import { BOX_MAX_M } from '../../core'
 import { BODY_RANGE, CUTS, ROWS, crossedLines, groove, skinOf, type BodyControl, type BodyEdits } from './body'
 import { BODY_KEYS, PLAN_KEYS, POINT_KEYS, isCar, type BodyKey, type Car } from './car'
 import { checkArchetype } from './checkArchetype'
-import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, POINT_RANGE, buildCoupe, coupeChecks, drawCoupe, moveAnchor, paramsFromUnits, restingPoints, settle, stopsOf, type PointEdits } from './coupe'
+import { COUPE_RANGE, COUPE_UNITS, LENGTH_MAX, DEFAULT_LINES, POINT_RANGE, buildCoupe, coupeChecks, drawCoupe, moveAnchor, paramsFromUnits, restingPoints, settle, sizeRange, stopsOf, type PointEdits } from './coupe'
 import { placeDetails, tips } from './details'
 import { DEFAULT_TOP, coupeTopView } from './plan'
 import { ANCHOR_PARTS, anchorControls, runsForward } from './points'
@@ -95,6 +95,26 @@ describe('the stops', () => {
       }
     }
     expect(short).toBeGreaterThan(0)
+  })
+
+  it('the car never gets longer than 8 cm at 1:64, and each size slider ends there', () => {
+    expect(LENGTH_MAX).toBe(8.1)
+    const long = ({ wheelbase, frontOverhang, rearOverhang }: typeof COUPE_UNITS) => wheelbase + frontOverhang + rearOverhang
+    let stopped = 0
+    for (let i = 0; i < 300; i++) {
+      const u = settle(Object.fromEntries(Object.entries(COUPE_RANGE).map(([k, r]) => [k, Math.round(between(r) / r.step) * r.step])) as typeof COUPE_UNITS)
+      expect(long(u)).toBeLessThanOrEqual(LENGTH_MAX + 1e-9)
+      for (const k of Object.keys(COUPE_RANGE) as (keyof typeof COUPE_RANGE)[]) {
+        const { min, max } = sizeRange(u, k)
+        expect(max).toBeGreaterThanOrEqual(min)
+        expect(max).toBeGreaterThanOrEqual(u[k] - 1e-9)
+        if (max < COUPE_RANGE[k].max) stopped++
+        // At its end, a slider moves nothing else but the bumpers a bigger wheel pushes out.
+        const to = settle({ ...u, [k]: max })
+        expect([k, long(to) <= LENGTH_MAX + 1e-9, to.wheelbase]).toEqual([k, true, k === 'wheelbase' ? max : u.wheelbase])
+      }
+    }
+    expect(stopped).toBeGreaterThan(0)
   })
 
   it('a point waits at the stop and comes back when there is room', () => {

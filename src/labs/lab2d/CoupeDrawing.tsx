@@ -18,9 +18,11 @@ import { endPath, followAnchors, mapPath, pt, sidePath } from './views'
 
 const U = UNIT_M
 // Side view over top view on the left; front view over rear view on the right.
-const VIEW = { x: -3.6 * U, y: -3.1 * U, w: 16 * U, h: 8 * U }
+// The default car, with its measures, sits in the middle. The rest of the window shows more grid.
+const VIEW = { x: -3.74 * U, y: -3.1 * U, w: 16 * U, h: 8.4 * U }
+const SHEET = { x: -40 * U, y: -40 * U, w: 90 * U, h: 90 * U }
 const TOP_Y = 2.65 * U // center line of the top view
-const REAR_GROUND = 4 * U // the rear view stands on a grid line; the front view shares the side view's ground
+const REAR_GROUND = TOP_Y + U // the default car's rear view, in the middle of the top view's row; the front view shares the side view's ground
 const END_X = 9.8 * U
 
 /** Center line of the front and rear views. They stay put, unless a long car needs their place. */
@@ -460,15 +462,15 @@ function Spots({ g, ends, active, onPick, onNudge }: { g: CoupeGeometry; ends: E
 
 /** Fixed: lines sit half a wheel off the axle, so the default front wheel fills one square. */
 function Grid() {
-  const xs = Array.from({ length: 16 }, (_, i) => (i - 3.5) * U)
-  const ys = Array.from({ length: 8 }, (_, i) => (i - 3) * U)
+  const xs = Array.from({ length: 90 }, (_, i) => (i - 39.5) * U)
+  const ys = Array.from({ length: 90 }, (_, i) => (i - 39) * U)
   return (
     <g stroke="#dcdcdc" strokeWidth={0.005}>
       {xs.map((x) => (
-        <line key={x} x1={x} x2={x} y1={VIEW.y} y2={VIEW.y + VIEW.h} />
+        <line key={x} x1={x} x2={x} y1={SHEET.y} y2={SHEET.y + SHEET.h} />
       ))}
       {ys.map((y) => (
-        <line key={y} x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={y} y2={y} />
+        <line key={y} x1={SHEET.x} x2={SHEET.x + SHEET.w} y1={y} y2={y} />
       ))}
     </g>
   )
@@ -631,13 +633,13 @@ export function CoupeDrawing({ g, base, marks, show, anchor, onPick, onNudge }: 
   return (
     <svg
       viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`}
-      className="block h-auto w-full"
+      className="block h-full w-full"
       role="group"
       aria-label="Coupe technical drawing: side, top, front and rear views, with the default car in blue behind"
     >
       {show.grid && <Grid />}
       <g stroke={INK} strokeWidth={0.01}>
-        <line x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={0} y2={0} />
+        <line x1={SHEET.x} x2={SHEET.x + SHEET.w} y1={0} y2={0} />
         <line x1={ends[1].x - g.params.width / 2 - 0.12} x2={ends[1].x + g.params.width / 2 + 0.12} y1={REAR_GROUND} y2={REAR_GROUND} />
       </g>
       {show.base && (
