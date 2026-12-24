@@ -37,7 +37,7 @@ describe('the coupe as a car', () => {
     const c = car()
     expect(Object.keys(c.points)).toEqual([...POINT_KEYS])
     expect(POINT_KEYS).toHaveLength(11)
-    expect(Object.keys(c).sort()).toEqual(['archetype', 'lines', 'plan', 'points', 'schema', 'sizes'])
+    expect(Object.keys(c).sort()).toEqual(['archetype', 'body', 'lines', 'plan', 'points', 'schema', 'sizes'])
     expect(c.points.frontBumper.x).toBe(0)
   })
 

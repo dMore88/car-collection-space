@@ -10,9 +10,10 @@
 // thing the drawing reads, so the JSON and the drawing can't differ.
 
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
-import { POINT_KEYS, type Car, type CarPoint, type PointKey } from './car'
+import { PLAN_KEYS, POINT_KEYS, type Car, type CarPoint, type PointKey } from './car'
+import { crossedLines, drawBody, groove, moveBody, moveTop, moveWindow, placeBody, withControl, type Body, type BodyControl, type BodyEdits, type Outlines } from './body'
 import type { Bezier, Check, Geometry, LabHardpoints, Params, Shape } from './model'
-import { DEFAULT_TOP, cabinRoom, coupePlan, coupeTopView, tireCover, type Top, type TopView } from './plan'
+import { DEFAULT_TOP, bodyOutline, cabinRoom, coupePlan, coupeTopView, tireCover, type Top, type TopView } from './plan'
 
 /** The coupe adds its own cabin width to the shared proportions. */
 export interface CoupeParams extends Params {
@@ -379,7 +380,7 @@ export const POINT_RANGE = Object.fromEntries(
 ) as Record<PointControl, { min: number; max: number; step: number }>
 
 /** Puts the car's points where the sliders and line controls say. */
-export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits = {}): Car {
+export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}): Car {
   const w = warp(p)
   const { nose, hood, windshield, roof, tail, cut, corners } = lines
   const drawn = Object.fromEntries(Object.entries(DRAWN).map(([k, [x, y]]) => [k, { x: w.x(x), y: w.y(y) }])) as Record<DrawnKey, Point>
@@ -396,7 +397,7 @@ export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top 
     y: spots[k].y + (edit(`${k}:y`) ?? 0) / 100,
     round: edit(`${k}:round`) ?? corners,
   })
-  return {
+  const car: Car = {
     schema: 2,
     archetype: 'coupe',
     points: Object.fromEntries(POINT_KEYS.map((k) => [k, place(k)])) as Record<PointKey, CarPoint>,
@@ -412,7 +413,36 @@ export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top 
     },
     plan: coupePlan(p, top),
   }
+  const { body, widestY } = placeBody(car, outlinesOf(car), edits)
+  for (const k of PLAN_KEYS) car.plan![k].y = widestY[k]
+  car.body = body
+  return car
 }
+
+interface SideOutline {
+  p: CoupeParams
+  w: Warp
+  bent: ReturnType<typeof bentLines>
+  /** Corners still sharp. */
+  raw: OutlinePart[]
+  samples: Point[]
+}
+const sides = new WeakMap<Car, SideOutline>()
+/** The side outline of a car. Making a car and drawing it both need it, so it is kept; a car never changes, a new one is made. */
+function sideOutline(car: Car): SideOutline {
+  const known = sides.get(car)
+  if (known) return known
+  const p = coupeParams(car)
+  const w = warp(p)
+  const bent = bentLines(car.points, car.lines, w)
+  const raw = rawParts(car, bent)
+  const out = { p, w, bent, raw, samples: sample(raw) }
+  sides.set(car, out)
+  return out
+}
+
+/** The two outlines the rest of the body hangs on: the side with its corners still sharp, and the edge from above. */
+export const outlinesOf = (car: Car): Outlines => ({ side: sideOutline(car).samples, top: bodyOutline(car) })
 
 /** Subtracting stored values leaves noise in the last digits; sizes sit on slider steps, so it is cut there. */
 const clean = (m: number) => unitsToM(Math.round(mToUnits(m) * 1e9) / 1e9)
@@ -598,6 +628,9 @@ export interface CoupeGeometry extends Geometry {
   parts: OutlinePart[]
   /** The car from above. */
   top: TopView
+  /** The eight lines, and the same ones before any body anchor moved. */
+  body: Body
+  plain: Body
 }
 
 /** The base drawing as normalized hardpoints, to compare it with real cars. */
@@ -642,18 +675,26 @@ function sideWindow(raw: OutlinePart[], w: Warp): { window: Point[]; pillarTop: 
 }
 
 /** Muscle and SUV have no cabin width; a coupe without one keeps the drawing's ratio. */
-export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits = {}): CoupeGeometry =>
+export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}): CoupeGeometry =>
   drawCoupe(coupeCar({ ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }, lines, top, edits))
+
+/** The same car with one body anchor at another place. Quick: the outlines don't depend on it, so they are not drawn again. */
+export function moveAnchor(g: CoupeGeometry, k: BodyControl, v: number): CoupeGeometry {
+  const car = withControl(g.car, g.plain, k, v)
+  const both = moveBody(car, g.plain)
+  const { p, w, raw } = sideOutline(g.car)
+  const side = sideWindow(raw, w)
+  return { ...g, car, params: p, window: side.window.map((q) => moveWindow(q, both)), pillarTop: moveWindow(side.pillarTop, both), top: moveTop(coupeTopView(g.car), both), ...both }
+}
 
 /** Everything the page draws, read from the car alone. */
 export function drawCoupe(car: Car): CoupeGeometry {
-  const p = coupeParams(car)
-  const w = warp(p)
-  const bent = bentLines(car.points, car.lines, w)
-  const raw = rawParts(car, bent)
+  const { p, w, bent, raw, samples } = sideOutline(car)
   const drawn = roundCorners(raw, car.points)
   const soft = POINT_KEYS.some((k) => between(SOFTEN_M, car.points[k].round) > 0)
   const parts = soft ? soften(withSill(drawn, p), car.points) : drawn
+  const both = drawBody(car, outlinesOf(car))
+  const side = sideWindow(raw, w)
   const spot = (k: PointKey): Point => ({ x: car.points[k].x, y: car.points[k].y })
   const hardpoints: LabHardpoints = {
     frontBumper: spot('frontBumper'),
@@ -679,13 +720,15 @@ export function drawCoupe(car: Car): CoupeGeometry {
     shape: COUPE_SHAPE,
     hardpoints,
     outline: parts.flatMap((x) => x.segments),
-    samples: sample(raw),
-    ...sideWindow(raw, w),
+    samples,
+    window: side.window.map((q) => moveWindow(q, both)),
+    pillarTop: moveWindow(side.pillarTop, both),
     belt: [],
     arch: { gap: ARCH_GAP },
     lines: coupeLines(car, bent),
     parts,
-    top: coupeTopView(car),
+    top: moveTop(coupeTopView(car), both),
+    ...both,
   }
 }
 
@@ -700,11 +743,12 @@ export const COUPE_RULES = {
   fender: 0.03, // body above the wheel arch
   wheelAboveSill: 0.05,
   doorGap: 2 * UNIT_M, // between the two tires
+  groove: 0.02,
   ledge: 0.02, // body beside the cabin, seen from above
 } as const
 
 /** Parts of the drawing a failed check turns red. */
-export type Mark = LinePart | 'arches' | 'sill' | 'wheels' | 'length' | 'width' | 'cabin' | 'cabinWidth' | 'doors'
+export type Mark = LinePart | 'arches' | 'sill' | 'wheels' | 'length' | 'width' | 'cabin' | 'cabinWidth' | 'doors' | 'body'
 
 export interface CoupeCheck extends Check {
   /** What the rule protects, in plain words. */
@@ -780,11 +824,23 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
   const need = minOverhang(p.wheelDiameter) - 1e-9
 
   const crossed = crossedPoints(g.car)
+  const tangled = crossedLines(g.body)
+  const cut = groove(g.body)
   return [
     {
       kind: 'signature', label: 'Points are in order', marks: [...new Set(crossed.map((k) => PART_OF[k]))],
       why: 'No point crosses the next one, and the bumpers stay clear of the wheel arches.',
       pass: crossed.length === 0, value: crossed.length ? 'crossed' : 'yes',
+    },
+    {
+      kind: 'signature', label: 'Body lines don’t cross', marks: ['body'],
+      why: 'Roof edge, shoulder, widest line and lower tuck keep their order from top to bottom.',
+      pass: tangled.length === 0, value: tangled.join(', ') || 'yes',
+    },
+    {
+      kind: 'signature', label: 'No groove above the sill', marks: ['body'],
+      why: 'The body runs into the sill without a trench along the doors.',
+      pass: cut <= COUPE_RULES.groove, value: `${(Math.max(0, cut) * 100).toFixed(1)} cm`,
     },
     {
       kind: 'signature', label: 'Roof falls to the tail in one sweep', marks: ['roof'],

@@ -102,7 +102,7 @@ describe('coupe drawing', () => {
     const [a, b] = [warp(at({}).params), warp(at({ cabinWidth: 2.1 }).params)]
     expect(b.z(65, 100)).toBeGreaterThan(a.z(65, 100))
     expect(b.z(93, 50)).toBeCloseTo(a.z(93, 50))
-    expect(broken({ cabinWidth: 2.4 })).toEqual(['cabinWidth', 'doors']) // it also sticks out of the doors, seen from above
+    expect(broken({ cabinWidth: 2.4 })).toEqual(['body', 'cabinWidth', 'doors']) // it also sticks out of the doors and past the shoulder
   })
 
   it('app limits sit inside the editor range and around the default', () => {

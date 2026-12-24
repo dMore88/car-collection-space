@@ -4,6 +4,7 @@
 
 import type { Point } from '../../core'
 import { DEFAULT_LINES, buildCoupe, warp, type CoupeGeometry, type CoupeParams, type Lines } from './coupe'
+import { widenEnd } from './details'
 import { FRONT, REAR, cornered, type EndArt } from './endViews'
 import type { LabHardpoints } from './model'
 
@@ -75,7 +76,13 @@ export function sidePath(g: CoupeGeometry) {
 /** Front or rear view: right half of the body, from the roof center to the sill center. */
 export function endPath(g: CoupeGeometry, art: EndArt): string {
   const w = warp(g.params)
-  return mapPath(cornered(art.body, g.lines.corners), w.z, w.y)
+  return followAnchors(g, mapPath(cornered(art.body, g.lines.corners), w.z, w.y))
+}
+
+/** An outline of the front or rear view after the body anchors moved. Untouched while none has. */
+export function followAnchors(g: CoupeGeometry, path: string): string {
+  const move = widenEnd(g)
+  return move ? `M ${flatten(path).map((p) => pt(move(p))).join(' L ')}` : path
 }
 
 // ── Reading them back ────────────────────────────────────────────────────
