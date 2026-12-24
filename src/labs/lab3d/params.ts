@@ -46,7 +46,18 @@ const defaultLimits = () =>
 export const RENDER_STYLES = ['base', 'realistic', 'clay', 'glass'] as const
 export type RenderStyle = (typeof RENDER_STYLES)[number]
 
+export const VIEWS = ['3/4', 'side', 'front', 'rear'] as const
+export type View = (typeof VIEWS)[number]
+export type Model = 'drawn' | 'standin'
+
 type LabState = {
+  /** Drawn coupe (2D Lab, default size) or the old stand-in with free sliders. */
+  model: Model
+  view: View
+  overlay: boolean
+  setModel: (model: Model) => void
+  setView: (view: View) => void
+  toggleOverlay: () => void
   params: Params
   limits: Record<ParamKey, LimitRange>
   style: RenderStyle
@@ -61,6 +72,12 @@ type LabState = {
 }
 
 export const useLab = create<LabState>((set) => ({
+  model: 'drawn',
+  view: '3/4',
+  overlay: true,
+  setModel: (model) => set({ model }),
+  setView: (view) => set({ view }),
+  toggleOverlay: () => set((s) => ({ overlay: !s.overlay })),
   params: defaultParams(),
   limits: defaultLimits(),
   style: 'base',

@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { buildLimits, carFitsBox, overallSize, warnings } from './limits'
 import { BOX_MAX_M, mToScaleCm, mToUnits, UNIT_M, WHEEL_PRESETS_M } from '../../core'
 import type { ParamKey } from './params'
-import { PARAM_DEFS, PARAM_KEYS, RENDER_STYLES, useLab } from './params'
+import { PARAM_DEFS, PARAM_KEYS, RENDER_STYLES, useLab, VIEWS } from './params'
 import { STYLE_LABELS } from './materials'
+import { defaultDrawnCoupe } from './drawnDefault'
 
 // Lab rims: the 3 presets plus 15" (= UNIT_M) for reference.
 const RIMS = { ...WHEEL_PRESETS_M, 15: UNIT_M }
@@ -11,7 +12,7 @@ const m2 = (v: number) => v.toFixed(2)
 const cm1 = (v: number) => mToScaleCm(v).toFixed(1)
 
 export function Panel() {
-  const { params, limits, style, paint, showBox, set, captureLimit, setStyle, setPaint, toggleBox, reset } = useLab()
+  const { model, params, limits, style, paint, showBox, set, captureLimit, setStyle, setPaint, toggleBox, reset } = useLab()
   const [json, setJson] = useState<string | null>(null)
   const size = overallSize(params)
   const fits = carFitsBox(params)
@@ -30,6 +31,11 @@ export function Panel() {
 
   return (
     <aside className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l border-neutral-200 bg-white p-4 text-sm">
+      <ModelBar />
+      {model === 'drawn' ? (
+        <DrawnInfo />
+      ) : (
+        <>
       <section>
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Render style</h2>
         <div className="grid grid-cols-4 gap-1">
@@ -129,6 +135,8 @@ export function Panel() {
         </div>
         {json && <pre className="max-h-64 overflow-auto rounded bg-neutral-50 p-2 text-[10px] leading-tight">{json}</pre>}
       </section>
+        </>
+      )}
     </aside>
   )
 }
@@ -189,5 +197,57 @@ function Slider({
         </span>
       </div>
     </div>
+  )
+}
+
+const chip = (on: boolean) => `rounded px-1 py-1 text-xs ${on ? 'bg-neutral-900 text-white' : 'bg-neutral-100 hover:bg-neutral-200'}`
+
+function ModelBar() {
+  const { model, view, overlay, setModel, setView, toggleOverlay } = useLab()
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Model</h2>
+      <div className="grid grid-cols-2 gap-1">
+        <button onClick={() => setModel('drawn')} className={chip(model === 'drawn')}>
+          Drawn coupe
+        </button>
+        <button onClick={() => setModel('standin')} className={chip(model === 'standin')}>
+          Stand-in
+        </button>
+      </div>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">View</h2>
+      <div className="grid grid-cols-4 gap-1">
+        {VIEWS.map((v) => (
+          <button key={v} onClick={() => setView(v)} className={chip(v === view)}>
+            {v === '3/4' ? '3/4' : v[0].toUpperCase() + v.slice(1)}
+          </button>
+        ))}
+      </div>
+      {model === 'drawn' && (
+        <label className="flex items-center gap-1 text-xs text-neutral-600">
+          <input type="checkbox" checked={overlay} onChange={toggleOverlay} /> Show 2D drawing over the car
+        </label>
+      )}
+    </section>
+  )
+}
+
+function DrawnInfo() {
+  const { showBox, toggleBox } = useLab()
+  const { length, width, height } = defaultDrawnCoupe().views.hardpoints
+  return (
+    <section className="rounded bg-neutral-50 p-2 text-xs text-neutral-600">
+      <p>
+        The coupe drawn in the 2D Lab, at its default size, in neutral clay. Wheels, arches and controls come in the next
+        pieces.
+      </p>
+      <p className="mt-2 tabular-nums">
+        {m2(length)} × {m2(width)} × {m2(height)} m · {cm1(length)} × {cm1(width)} cm at 1:64
+      </p>
+      <p className="mt-1 text-neutral-500">Blue line: front view and side view. Orange: rear view.</p>
+      <label className="mt-1 flex items-center gap-1 text-neutral-500">
+        <input type="checkbox" checked={showBox} onChange={toggleBox} /> Show box on ground
+      </label>
+    </section>
   )
 }
