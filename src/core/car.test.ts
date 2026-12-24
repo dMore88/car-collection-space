@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAR_LINES, CAR_SIZES, POINT_KEYS, isCar } from './car'
+import { BODY_KEYS, CAR_LINES, CAR_SIZES, POINT_KEYS, isCar } from './car'
 
 const all = <T>(keys: readonly string[], value: T) => Object.fromEntries(keys.map((k) => [k, value]))
 const car = (plan?: unknown) => ({
@@ -22,4 +22,19 @@ describe('isCar and the top view', () => {
     ['a width that is not a number', { ...plan, front: { ...plan.front, z: NaN } }],
     ['round out of range', { ...plan, rear: { ...plan.rear, round: 11 } }],
   ])('rejects %s', (_, bad) => expect(isCar(car(bad))).toBe(false))
+})
+
+describe('isCar and the body points', () => {
+  const body = all(BODY_KEYS, { x: 1, y: 0.8, z: 0.7, round: 5 })
+  const withBody = (b: unknown) => ({ ...car(plan), body: b })
+  it('accepts all ten', () => expect(isCar(withBody(body))).toBe(true))
+  it.each([
+    ['null', null],
+    ['a missing point', { ...body, tuckRear: undefined }],
+    ['no height', { ...body, shoulderFront: { x: 1, z: 0.7, round: 5 } }],
+    ['no width', { ...body, shoulderFront: { x: 1, y: 0.8, z: 0, round: 5 } }],
+    ['round out of range', { ...body, windshieldTop: { x: 1, y: 0.8, z: 0.7, round: 11 } }],
+  ])('rejects %s', (_, bad) => expect(isCar(withBody(bad))).toBe(false))
+  it('accepts a height on the top view points', () => expect(isCar(car({ ...plan, middle: { ...plan.middle, y: 0.6 } }))).toBe(true))
+  it('rejects a height that is not a number', () => expect(isCar(car({ ...plan, middle: { ...plan.middle, y: '0.6' } }))).toBe(false))
 })
