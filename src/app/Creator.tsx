@@ -1,3 +1,4 @@
+import { BOX_CM, mToScaleCm } from '../core'
 import { Stage } from '../shell/Stage'
 import { STEPS } from './flow'
 import { canEnter, useApp } from './store'
@@ -77,12 +78,17 @@ function PanelFooter() {
   )
 }
 
-// Real size comes from src/core (meters → cm at 1:64) once it exists.
-function SizeReadout() {
+// Car size at 1:64. Real meters come from the draft once Shape has data.
+function SizeReadout({ lengthM, widthM }: { lengthM?: number; widthM?: number }) {
+  const cm = (m?: number) => (m === undefined ? '—' : mToScaleCm(m).toFixed(1))
   return (
     <div className="pointer-events-none absolute bottom-4 left-4 rounded bg-white/90 px-3 py-2 text-xs text-neutral-600 shadow-sm">
-      <div>— × — cm at 1:64</div>
-      <div className="text-neutral-400">Box 8 × 5 cm</div>
+      <div>
+        {cm(lengthM)} × {cm(widthM)} cm at 1:64
+      </div>
+      <div className="text-neutral-400">
+        Box {BOX_CM.length} × {BOX_CM.width} cm
+      </div>
     </div>
   )
 }

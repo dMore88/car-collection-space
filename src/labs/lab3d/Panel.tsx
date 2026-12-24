@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { buildLimits, carFitsBox, overallSize, warnings } from './limits'
-import { BOX_MAX_M, mToScaleCm, mToUnits, UNIT_M, WHEEL_PRESETS_M } from './measures'
+import { BOX_MAX_M, mToScaleCm, mToUnits, UNIT_M, WHEEL_PRESETS_M } from '../../core'
 import type { ParamKey } from './params'
 import { PARAM_DEFS, PARAM_KEYS, RENDER_STYLES, useLab } from './params'
 import { STYLE_LABELS } from './materials'
