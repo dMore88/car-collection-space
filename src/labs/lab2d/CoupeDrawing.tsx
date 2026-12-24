@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
-import { APP_LIMITS, type Limit } from './appLimits'
-import { warp, type CoupeGeometry, type CoupeParams, type Mark, type Warp } from './coupe'
+import { isSize, type AppLimits, type ControlKey } from './appLimits'
+import { buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
 import { formatUnits } from './format'
 
 // Technical drawing of the coupe: side, front and rear at one scale, on a wheel
@@ -74,8 +74,8 @@ interface CarProps {
   ghost?: boolean
 }
 
-const GHOST_FILL = { fill: BLUE, fillOpacity: 0.4, stroke: 'none' } as const
-const weights = (ghost?: boolean) => (ghost ? { bold: 0.032, fine: 0.02, strokeOpacity: 0.4 } : { bold: 0.021, fine: 0.013, strokeOpacity: 1 })
+const GHOST_FILL = { fill: BLUE, fillOpacity: 0.25, stroke: 'none' } as const
+const weights = (ghost?: boolean) => (ghost ? { bold: 0.032, fine: 0.02, strokeOpacity: 0.3 } : { bold: 0.021, fine: 0.013, strokeOpacity: 1 })
 
 const pt = (p: Point) => `${n(p.x)},${n(-p.y)}`
 
@@ -219,19 +219,6 @@ interface DimProps {
   base: number
   unit?: string
   red?: boolean
-  /** App limits for this measure, wheel units, and which end moves. */
-  limit?: Limit
-  moves?: 'a' | 'b' | 'both'
-}
-
-/** Where the moving end of a measure may travel in the main app. */
-function travel({ a, b, limit, moves = 'b' }: DimProps): [number, number][] {
-  if (!limit) return []
-  const [lo, hi] = limit.map(unitsToM)
-  if (moves === 'a') return [[b - hi, b - lo]]
-  if (moves === 'b') return [[a + lo, a + hi]]
-  const c = (a + b) / 2
-  return [[c - hi / 2, c - lo / 2], [c + lo / 2, c + hi / 2]]
 }
 
 /** "4.2 wheels (+0.2)": the measure, and in blue what changed against the default. */
@@ -255,18 +242,10 @@ function Measure({ value, base, unit, red }: Pick<DimProps, 'value' | 'base' | '
 }
 
 const TICK = 0.03
-const LIMIT = { stroke: BLUE, fill: 'none' } as const
-function HDim(props: DimProps) {
-  const { a, b, at, ...m } = props
+function HDim({ a, b, at, ...m }: DimProps) {
   const c = m.red ? RED : '#525252'
   return (
     <g>
-      {travel(props).map(([p, q]) => (
-        <g key={p} {...LIMIT}>
-          <path d={`M ${n(p)},${n(at)} L ${n(q)},${n(at)}`} strokeWidth={0.05} strokeOpacity={0.25} />
-          <path d={`M ${n(p)},${n(at - 0.045)} l 0,0.09 M ${n(q)},${n(at - 0.045)} l 0,0.09`} strokeWidth={0.014} />
-        </g>
-      ))}
       <path d={`M ${n(a)},${n(at)} L ${n(b)},${n(at)} M ${n(a)},${n(at - TICK)} l 0,${2 * TICK} M ${n(b)},${n(at - TICK)} l 0,${2 * TICK}`} stroke={c} strokeWidth={0.007} />
       <Label x={(a + b) / 2} y={at + 0.115}>
         <Measure {...m} />
@@ -274,17 +253,10 @@ function HDim(props: DimProps) {
     </g>
   )
 }
-function VDim(props: DimProps) {
-  const { a, b, at, ...m } = props
+function VDim({ a, b, at, ...m }: DimProps) {
   const c = m.red ? RED : '#525252'
   return (
     <g>
-      {travel(props).map(([p, q]) => (
-        <g key={p} {...LIMIT}>
-          <path d={`M ${n(at)},${n(-p)} L ${n(at)},${n(-q)}`} strokeWidth={0.05} strokeOpacity={0.25} />
-          <path d={`M ${n(at - 0.045)},${n(-p)} l 0.09,0 M ${n(at - 0.045)},${n(-q)} l 0.09,0`} strokeWidth={0.014} />
-        </g>
-      ))}
       <path d={`M ${n(at)},${n(-a)} L ${n(at)},${n(-b)} M ${n(at - TICK)},${n(-a)} l ${2 * TICK},0 M ${n(at - TICK)},${n(-b)} l ${2 * TICK},0`} stroke={c} strokeWidth={0.007} />
       <Label x={at + 0.05} y={-(a + b) / 2 + 0.025} anchor="start">
         <Measure {...m} />
@@ -293,8 +265,7 @@ function VDim(props: DimProps) {
   )
 }
 
-function Measures({ g, base, marks, limits }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark>; limits: boolean }) {
-  const lim = (k: keyof CoupeParams) => (limits ? APP_LIMITS.sizes[k] : undefined)
+function Measures({ g, base, marks }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark> }) {
   const p = g.params
   const d = base.params
   const h = g.hardpoints
@@ -304,18 +275,18 @@ function Measures({ g, base, marks, limits }: { g: CoupeGeometry; base: CoupeGeo
   const belt = p.rideHeight + p.bodyHeight
   return (
     <g>
-      <HDim a={front} b={0} at={0.13} value={p.frontOverhang} base={d.frontOverhang} limit={lim('frontOverhang')} moves="a" />
-      <HDim a={0} b={p.wheelbase} at={0.13} value={p.wheelbase} base={d.wheelbase} limit={lim('wheelbase')} unit=" wheels" red={marks.has('wheels')} />
-      <HDim a={p.wheelbase} b={rear} at={0.13} value={p.rearOverhang} base={d.rearOverhang} limit={lim('rearOverhang')} />
+      <HDim a={front} b={0} at={0.13} value={p.frontOverhang} base={d.frontOverhang} />
+      <HDim a={0} b={p.wheelbase} at={0.13} value={p.wheelbase} base={d.wheelbase} unit=" wheels" red={marks.has('wheels')} />
+      <HDim a={p.wheelbase} b={rear} at={0.13} value={p.rearOverhang} base={d.rearOverhang} />
       <HDim a={front} b={rear} at={0.36} value={h.length} base={base.hardpoints.length} unit=" wheels long" red={marks.has('length')} />
-      <VDim a={0} b={p.rideHeight} at={col} value={p.rideHeight} base={d.rideHeight} limit={lim('rideHeight')} red={marks.has('sill')} />
-      <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} limit={lim('bodyHeight')} />
-      <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} limit={lim('cabinHeight')} red={marks.has('cabin')} />
+      <VDim a={0} b={p.rideHeight} at={col} value={p.rideHeight} base={d.rideHeight} red={marks.has('sill')} />
+      <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} />
+      <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} red={marks.has('cabin')} />
       <VDim a={0} b={h.height} at={col + 0.95 * U} value={h.height} base={base.hardpoints.height} />
       {[FRONT_X, REAR_X].map((x) => (
         <g key={x}>
-          <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={LOWER_GROUND + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" limit={lim('cabinWidth')} moves="both" red={marks.has('cabinWidth')} />
-          <HDim a={x - p.width / 2} b={x + p.width / 2} at={LOWER_GROUND + 0.36} value={p.width} base={d.width} unit=" wheels wide" limit={lim('width')} moves="both" red={marks.has('width')} />
+          <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={LOWER_GROUND + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" red={marks.has('cabinWidth')} />
+          <HDim a={x - p.width / 2} b={x + p.width / 2} at={LOWER_GROUND + 0.36} value={p.width} base={d.width} unit=" wheels wide" red={marks.has('width')} />
         </g>
       ))}
       <Label x={0} y={-p.wheelDiameter / 2 + 0.025}>
@@ -323,6 +294,86 @@ function Measures({ g, base, marks, limits }: { g: CoupeGeometry; base: CoupeGeo
       </Label>
     </g>
   )
+}
+
+/** Min and max of the control in use, where they land on the car. */
+function LimitGuides({ g, active, limits }: { g: CoupeGeometry; active: ControlKey; limits: AppLimits }) {
+  const [lo, hi] = limits[active]
+  const p = g.params
+  const line = { stroke: BLUE, strokeWidth: 0.012, strokeDasharray: '0.05 0.03', fill: 'none' } as const
+  const name = ['min', 'max']
+
+  if (!isSize(active)) {
+    const parts = active === 'corners' ? null : active === 'cut' ? ['roof', 'tail'] : [active as string]
+    return (
+      <g transform={`translate(${-p.frontOverhang} 0)`}>
+        {[lo, hi].map((v, i) => {
+          const segments = buildCoupe(p, { ...g.lines, [active as LineKey]: v }).parts.filter((x) => !parts || parts.includes(x.part)).flatMap((x) => x.segments)
+          return <path key={name[i]} {...line} d={`M ${pt(segments[0].p0)} ${segments.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')}`} />
+        })}
+      </g>
+    )
+  }
+
+  const ends = [unitsToM(lo), unitsToM(hi)]
+  const text = [lo, hi].map((v, i) => `${name[i]} ${formatUnits(v)}`)
+  // Upright guides: labels on two rows, so close limits stay readable.
+  const upright = (xs: number[], ground: number, top: number, labelled = true) =>
+    xs.map((x, i) => (
+      <g key={`${x}-${i}`}>
+        <path {...line} d={`M ${n(x)},${n(ground)} L ${n(x)},${n(ground - top - i * 0.1)}`} />
+        {labelled && (
+          <Label x={x} y={ground - top - i * 0.1 - 0.03} fill={BLUE}>
+            {text[i]}
+          </Label>
+        )}
+      </g>
+    ))
+  // Level guides: min label under its line, max label above.
+  const level = (ys: number[]) =>
+    ys.map((y, i) => (
+      <g key={name[i]}>
+        <path {...line} d={`M ${n(VIEW.x + 0.08)},${n(-y)} L ${n(p.wheelbase + p.rearOverhang + 0.95 * U)},${n(-y)}`} />
+        <Label x={VIEW.x + 0.08} y={-y + (i === 0 ? 0.085 : -0.03)} anchor="start" fill={BLUE}>
+          {text[i]}
+        </Label>
+      </g>
+    ))
+  const above = g.hardpoints.height + 0.16
+
+  switch (active) {
+    case 'frontOverhang':
+      return <g>{upright(ends.map((v) => -v), 0, above)}</g>
+    case 'wheelbase':
+      return <g>{upright(ends, 0, above)}</g>
+    case 'rearOverhang':
+      return <g>{upright(ends.map((v) => p.wheelbase + v), 0, above)}</g>
+    case 'rideHeight':
+      return <g>{level(ends)}</g>
+    case 'bodyHeight':
+      return <g>{level(ends.map((v) => p.rideHeight + v))}</g>
+    case 'cabinHeight':
+      return <g>{level(ends.map((v) => p.rideHeight + p.bodyHeight + v))}</g>
+    case 'wheelDiameter':
+      return (
+        <g>
+          {level(ends)}
+          {ends.flatMap((v) => [0, p.wheelbase].map((x) => <circle key={`${v}-${x}`} cx={x} cy={-v / 2} r={v / 2} {...line} />))}
+        </g>
+      )
+    case 'width':
+    case 'cabinWidth':
+      return (
+        <g>
+          {[FRONT_X, REAR_X].map((x) => (
+            <g key={x}>
+              {upright(ends.map((v) => x + v / 2), LOWER_GROUND, above)}
+              {upright(ends.map((v) => x - v / 2), LOWER_GROUND, above, false)}
+            </g>
+          ))}
+        </g>
+      )
+  }
 }
 
 function Hardpoints({ g }: { g: CoupeGeometry }) {
@@ -364,7 +415,17 @@ export interface Layers {
 
 const NO_MARKS: ReadonlySet<Mark> = new Set()
 
-export function CoupeDrawing({ g, base, marks, show }: { g: CoupeGeometry; base: CoupeGeometry; marks: ReadonlySet<Mark>; show: Layers }) {
+interface DrawingProps {
+  g: CoupeGeometry
+  base: CoupeGeometry
+  marks: ReadonlySet<Mark>
+  show: Layers
+  limits: AppLimits
+  /** The control in use: only its limits are drawn. */
+  active: ControlKey | null
+}
+
+export function CoupeDrawing({ g, base, marks, show, limits, active }: DrawingProps) {
   return (
     <svg
       viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`}
@@ -381,7 +442,12 @@ export function CoupeDrawing({ g, base, marks, show }: { g: CoupeGeometry; base:
         <Views g={base} marks={NO_MARKS} ink={BLUE} ghost />
       )}
       <Views g={g} marks={marks} ink={INK} />
-      {show.measures && <Measures g={g} base={base} marks={marks} limits={show.limits} />}
+      {show.measures && (
+        <Measures g={g} base={base} marks={marks} />
+      )}
+      {show.limits && active && (
+        <LimitGuides g={g} active={active} limits={limits} />
+      )}
       {show.hardpoints && <Hardpoints g={g} />}
     </svg>
   )

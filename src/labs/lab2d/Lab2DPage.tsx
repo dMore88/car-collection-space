@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BOX_MAX_M, SCALE, UNIT_M, mToScaleCm, mToUnits, unitsToM } from '../../core'
-import { APP_LIMITS, type Limit } from './appLimits'
+import { DEFAULT_LIMITS, exportLimits, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
-  COUPE_RANGE,
   COUPE_UNITS,
   DEFAULT_LINES,
   LINE_MAX,
@@ -11,6 +10,7 @@ import {
   buildCoupe,
   coupeChecks,
   paramsFromUnits,
+  settle,
   type CoupeParams,
   type LineKey,
   type Lines,
@@ -18,7 +18,7 @@ import {
   type Mark,
 } from './coupe'
 import { formatUnits } from './format'
-import { ARCHETYPE_IDS, ARCHETYPES, LAB_LIMITS_UNITS, PRESETS, labRanges, sweep, toCoreHardpoints, uniqueness } from './index'
+import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, toCoreHardpoints, uniqueness } from './index'
 
 // 2D Shape Lab: one base drawing per archetype. Sliders stretch it in wheel
 // steps, line controls bend it, and any broken rule turns its part red.
@@ -39,7 +39,7 @@ const SLIDERS: { key: keyof CoupeParams; label: string }[] = [
 ]
 const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'base', label: 'Default car (blue)' },
-  { key: 'limits', label: `App editor limits${APP_LIMITS.simulated ? ' (simulated)' : ''}` },
+  { key: 'limits', label: 'App limits (min and max)' },
   { key: 'measures', label: 'Measures' },
   { key: 'hardpoints', label: 'Hardpoints' },
   { key: 'grid', label: 'Wheel grid' },
@@ -47,6 +47,7 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
 const KIND_LABEL = { signature: 'Is it still a coupe?', wheel: 'Do the wheels fit?', fit: 'Does it fit the display box?' } as const
 const LINE_CONTROLS: { key: LineKey; label: string; ends: [string, string] }[] = [
   ...LINE_PARTS.map((p) => ({ ...p, ends: ['straight', 'curved'] as [string, string] })),
+  { key: 'cut', label: 'Tail cut', ends: ['none', 'deep'] },
   { key: 'corners', label: 'Corners', ends: ['sharp', 'rounded'] },
 ]
 
@@ -60,22 +61,32 @@ const roundDeep = (o: unknown): unknown =>
 const checksFor = (units: Units, lines: Lines) => coupeChecks(buildCoupe(paramsFromUnits(units), lines), BOX_MAX_M)
 
 interface StepperProps {
-  id: string
+  id: ControlKey
   label: string
+  /** Names for the two ends of the slider. */
+  ends?: [string, string]
   value: number
-  range: { min: number; max: number; step: number }
   format: (v: number) => string
   /** The rules at a given value of this control. */
   checksAt: (v: number) => CoupeCheck[]
-  /** App editor limits, or null when hidden. */
+  /** App limits, or null when hidden. */
   limit: Limit | null
-  /** Names for the two ends of the slider. */
-  ends?: [string, string]
   onChange: (v: number) => void
+  onLimit: (l: Limit) => void
+  /** Show the car at this value while a limit moves; null ends it. */
+  onPreview: (v: number | null) => void
+  onActive: () => void
 }
 
-function Stepper({ id, label, value, range: { min, max, step }, format, checksAt, limit, ends, onChange }: StepperProps) {
-  const go = (v: number) => onChange(round(Math.min(max, Math.max(min, v)), 2))
+// Two native sliders share one row: only their handles catch the pointer.
+const LIMIT_HANDLE =
+  'pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent ' +
+  '[&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-2.5 [&::-webkit-slider-thumb]:cursor-ew-resize [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-sm [&::-webkit-slider-thumb]:bg-blue-600 ' +
+  '[&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-2.5 [&::-moz-range-thumb]:cursor-ew-resize [&::-moz-range-thumb]:rounded-sm [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-blue-600'
+
+function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, onLimit, onPreview, onActive }: StepperProps) {
+  const { min, max, step } = rangeOf(id)
+  const snap = (v: number) => round(Math.min(max, Math.max(min, v)), 2)
   // Which steps break a rule. Rules this control can't fix (broken at every step)
   // are left out, so red always points at the control to move.
   const steps = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => checksAt(round(min + i * step, 2)))
@@ -83,45 +94,72 @@ function Stepper({ id, label, value, range: { min, max, step }, format, checksAt
   const band = steps.map((s) => s.every((c, r) => c.pass || !fixable[r]))
   const pos = (v: number) => `${((v - min) / (max - min)) * 100}%`
   const button = 'h-7 w-7 shrink-0 rounded border border-neutral-300 text-base leading-none hover:bg-neutral-100 disabled:opacity-30'
+
+  const moveLimit = (end: 0 | 1, raw: number) => {
+    if (!limit) return
+    const v = end === 0 ? Math.min(snap(raw), limit[1]) : Math.max(snap(raw), limit[0])
+    onLimit(end === 0 ? [v, limit[1]] : [limit[0], v])
+    onPreview(v)
+  }
+
   return (
-    <div>
+    <div onPointerDownCapture={onActive} onFocusCapture={onActive}>
       <div className="flex items-baseline justify-between text-xs">
         <label htmlFor={id} className="font-medium text-neutral-800">
           {label}
+          {ends && <span className="font-normal text-neutral-500"> {ends[0]} to {ends[1]}</span>}
         </label>
         <output htmlFor={id} className="font-semibold tabular-nums">
           {format(value)}
         </output>
       </div>
       <div className="mt-1 flex items-start gap-2">
-        <button type="button" className={button} aria-label={`${label}: less`} disabled={value <= min} onClick={() => go(value - step)}>
+        <button type="button" className={button} aria-label={`${label}: less`} disabled={value <= min} onClick={() => onChange(snap(value - step))}>
           −
         </button>
         <div className="min-w-0 flex-1">
-          <input id={id} type="range" className="block w-full accent-neutral-900" min={min} max={max} step={step} value={value} onChange={(e) => go(Number(e.target.value))} />
+          <input id={id} type="range" className="block w-full accent-neutral-900" min={min} max={max} step={step} value={value} onChange={(e) => onChange(snap(Number(e.target.value)))} />
           {/* One mark per step, centered under the thumb's travel */}
-          <div className="mx-[7px] mt-0.5" aria-hidden="true">
-            <div className="flex justify-between">
-              {band.map((ok, i) => (
-                <span key={i} className={`h-1.5 w-0.5 ${ok ? 'bg-neutral-300' : 'bg-red-500'}`} />
-              ))}
-            </div>
-            {limit && (
-              <div className="relative mt-0.5 h-2" title={`App editor: ${format(limit[0])} to ${format(limit[1])}`}>
-                <div className="absolute inset-y-0 border-x-2 border-blue-600" style={{ left: pos(limit[0]), right: `calc(100% - ${pos(limit[1])})` }}>
-                  <div className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-blue-600" />
-                </div>
-              </div>
-            )}
+          <div className="mx-[7px] mt-0.5 flex justify-between" aria-hidden="true">
+            {band.map((ok, i) => (
+              <span key={i} className={`h-1.5 w-0.5 ${ok ? 'bg-neutral-300' : 'bg-red-500'}`} />
+            ))}
           </div>
-          {ends && (
-            <div className="flex justify-between text-[11px] leading-4 text-neutral-500">
-              <span>{ends[0]}</span>
-              <span>{ends[1]}</span>
-            </div>
+          {limit && (
+            <>
+              <div className="relative mx-0.5 mt-1 h-4">
+                <div className="absolute inset-x-[5px] top-1/2 h-0.5 -translate-y-1/2 bg-blue-100" />
+                <div className="absolute inset-x-[5px] top-1/2 h-0.5 -translate-y-1/2">
+                  <div className="absolute inset-y-0 bg-blue-600" style={{ left: pos(limit[0]), right: `calc(100% - ${pos(limit[1])})` }} />
+                </div>
+                {([0, 1] as const).map((end) => (
+                  <input
+                    key={end}
+                    type="range"
+                    aria-label={`${label}: app ${end === 0 ? 'minimum' : 'maximum'}`}
+                    className={LIMIT_HANDLE}
+                    // When both handles meet at the far right, the minimum must stay reachable.
+                    style={{ zIndex: end === 0 && limit[0] > (min + max) / 2 ? 2 : 1 }}
+                    min={min}
+                    max={max}
+                    step={step}
+                    value={limit[end]}
+                    onChange={(e) => moveLimit(end, Number(e.target.value))}
+                    onPointerUp={() => onPreview(null)}
+                    onPointerCancel={() => onPreview(null)}
+                    onKeyUp={() => onPreview(null)}
+                    onBlur={() => onPreview(null)}
+                  />
+                ))}
+              </div>
+              <div className="flex justify-between text-[11px] leading-4 tabular-nums text-blue-700">
+                <span>min {format(limit[0])}</span>
+                <span>max {format(limit[1])}</span>
+              </div>
+            </>
           )}
         </div>
-        <button type="button" className={button} aria-label={`${label}: more`} disabled={value >= max} onClick={() => go(value + step)}>
+        <button type="button" className={button} aria-label={`${label}: more`} disabled={value >= max} onClick={() => onChange(snap(value + step))}>
           +
         </button>
       </div>
@@ -129,7 +167,6 @@ function Stepper({ id, label, value, range: { min, max, step }, format, checksAt
   )
 }
 
-const LINE_RANGE = { min: 0, max: LINE_MAX, step: 1 }
 const heading = 'text-xs font-semibold text-neutral-900'
 
 export function Lab2DPage() {
@@ -138,8 +175,27 @@ export function Lab2DPage() {
   const [show, setShow] = useState<Layers>({ base: true, limits: true, measures: true, hardpoints: true, grid: true })
   const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
+  const [limits, setLimits] = useState<AppLimits>(loadLimits)
+  const [active, setActive] = useState<ControlKey | null>(null)
+  const [preview, setPreview] = useState<{ key: ControlKey; v: number } | null>(null)
+  useEffect(() => saveLimits(limits), [limits])
 
-  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines), [units, lines])
+  // The car on screen: the sliders, or the limit being dragged.
+  const shownUnits = useMemo(() => (preview && preview.key in units ? settle({ ...units, [preview.key]: preview.v }) : units), [preview, units])
+  const shownLines = useMemo(() => (preview && preview.key in lines ? { ...lines, [preview.key]: preview.v } : lines), [preview, lines])
+  const shared = (key: ControlKey) => ({
+    id: key,
+    limit: show.limits ? limits[key] : null,
+    onLimit: ([lo, hi]: Limit) => {
+      // An overhang limit can't go below what the wheel needs either.
+      const fit = (v: number) => (key === 'frontOverhang' || key === 'rearOverhang' ? settle({ ...units, [key]: v })[key] : v)
+      setLimits((all) => ({ ...all, [key]: [fit(lo), fit(hi)] }))
+    },
+    onPreview: (v: number | null) => setPreview(v === null ? null : { key, v }),
+    onActive: () => setActive(key),
+  })
+
+  const g = useMemo(() => buildCoupe(paramsFromUnits(shownUnits), shownLines), [shownUnits, shownLines])
   const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
   const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
   const failed = checks.filter((c) => !c.pass).length
@@ -152,16 +208,16 @@ export function Lab2DPage() {
           archetype: 'coupe',
           signature: ARCHETYPES.coupe.signature,
           units: { meters: true, wheelUnitM: UNIT_M, scale: `1:${SCALE}` },
-          wheels: units,
-          lines,
+          wheels: shownUnits,
+          lines: shownLines,
           preset: { id: 'coupe', hardpoints: toCoreHardpoints(h), width: h.width },
           cabinWidthM: g.params.cabinWidth,
-          labLimitsM: Object.fromEntries(Object.entries(LAB_LIMITS_UNITS.coupe).map(([k, [a, b]]) => [k, [unitsToM(a), unitsToM(b)]])),
+          appLimits: exportLimits(limits),
         }),
         null,
         2,
       ),
-    [g, h, lines, units],
+    [g, h, limits, shownLines, shownUnits],
   )
   const sw = swept?.lines === lines ? swept.r : null
   const sizes: [string, number][] = [
@@ -200,19 +256,17 @@ export function Lab2DPage() {
 
         <section className="space-y-3">
           <h2 className={heading}>
-            Proportions <span className="font-normal text-neutral-500">in wheels, red steps break a rule</span>
+            Proportions <span className="font-normal text-neutral-500">in wheels. Red breaks a rule, blue is the app's min and max</span>
           </h2>
           {SLIDERS.map((s) => (
             <Stepper
               key={s.key}
-              id={`size-${s.key}`}
+              {...shared(s.key)}
               label={s.label}
               value={units[s.key]}
-              range={COUPE_RANGE[s.key]}
               format={formatUnits}
-              checksAt={(v) => checksFor({ ...units, [s.key]: v }, lines)}
-              limit={show.limits ? APP_LIMITS.sizes[s.key] : null}
-              onChange={(v) => setUnits((u) => ({ ...u, [s.key]: v }))}
+              checksAt={(v) => checksFor(s.key === 'wheelDiameter' ? settle({ ...units, [s.key]: v }) : { ...units, [s.key]: v }, lines)}
+              onChange={(v) => setUnits((u) => settle({ ...u, [s.key]: v }))}
             />
           ))}
         </section>
@@ -224,13 +278,11 @@ export function Lab2DPage() {
           {LINE_CONTROLS.map(({ key, label, ends }) => (
             <Stepper
               key={key}
-              id={`line-${key}`}
+              {...shared(key)}
               label={label}
               value={lines[key]}
-              range={LINE_RANGE}
               format={String}
               checksAt={(v) => checksFor(units, { ...lines, [key]: v })}
-              limit={show.limits ? APP_LIMITS.lines[key] : null}
               ends={ends}
               onChange={(v) => setLines((l) => ({ ...l, [key]: v }))}
             />
@@ -247,10 +299,13 @@ export function Lab2DPage() {
         >
           Back to the default car
         </button>
+        <button type="button" onClick={() => setLimits(DEFAULT_LIMITS)} className="-mt-3 rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50">
+          Reset app limits
+        </button>
       </aside>
 
       <section className="min-h-0 overflow-y-auto bg-white">
-        <CoupeDrawing g={g} base={BASE} marks={marks} show={show} />
+        <CoupeDrawing g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} />
 
         <div className="border-t border-neutral-200 p-4">
           <h2 className={`${heading} mb-3`} aria-live="polite">

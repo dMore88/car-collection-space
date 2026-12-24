@@ -16,8 +16,12 @@ export interface CoupeParams extends Params {
 }
 
 export type LinePart = 'nose' | 'hood' | 'windshield' | 'roof' | 'tail'
-export type LineKey = LinePart | 'corners'
-/** 0 = straight (or sharp corners), 10 = curved (or rounded). The drawing itself is 5. */
+export type LineKey = LinePart | 'cut' | 'corners'
+/**
+ * 0 = straight, 10 = curved; the drawing is 5. Every step bends the same way, out
+ * from the straight line. `cut` is the notch under the tail lip (0 none, 10 deep),
+ * `corners` goes from sharp to rounded.
+ */
 export type Lines = Record<LineKey, number>
 export const LINE_MAX = 10
 
@@ -28,7 +32,7 @@ export const LINE_PARTS: { key: LinePart; label: string }[] = [
   { key: 'roof', label: 'Roof to tail' },
   { key: 'tail', label: 'Tail' },
 ]
-export const DEFAULT_LINES: Lines = { nose: 5, hood: 5, windshield: 5, roof: 5, tail: 5, corners: 0 }
+export const DEFAULT_LINES: Lines = { nose: 5, hood: 5, windshield: 5, roof: 5, tail: 5, cut: 5, corners: 0 }
 
 /** Default proportions in wheel units: the default wheel is exactly one unit. */
 export const COUPE_UNITS: Record<keyof CoupeParams, number> = {
@@ -46,8 +50,8 @@ export const COUPE_UNITS: Record<keyof CoupeParams, number> = {
 /** Editor range and step per slider, wheel units. */
 export const COUPE_RANGE: Record<keyof CoupeParams, { min: number; max: number; step: number }> = {
   wheelbase: { min: 3, max: 5.5, step: 0.1 },
-  frontOverhang: { min: 0.6, max: 1.9, step: 0.1 },
-  rearOverhang: { min: 0.6, max: 1.9, step: 0.1 },
+  frontOverhang: { min: 0.7, max: 1.9, step: 0.1 },
+  rearOverhang: { min: 0.7, max: 1.9, step: 0.1 },
   rideHeight: { min: 0.1, max: 0.5, step: 0.05 },
   bodyHeight: { min: 0.9, max: 1.5, step: 0.1 },
   cabinHeight: { min: 0.4, max: 0.9, step: 0.05 },
@@ -58,6 +62,20 @@ export const COUPE_RANGE: Record<keyof CoupeParams, { min: number; max: number; 
 
 export const paramsFromUnits = (u: Record<keyof CoupeParams, number>) =>
   Object.fromEntries(Object.entries(u).map(([k, v]) => [k, unitsToM(v)])) as unknown as CoupeParams
+
+const ARCH_GAP = 0.04 // tire → arch clearance, meters
+const ARCH_BODY = 0.125 // body left between the arch and the bumper, meters
+
+/** Shortest overhang that still holds a whole wheel arch plus a strip of body, meters. */
+export const minOverhang = (wheelDiameter: number) => wheelDiameter / 2 + ARCH_GAP + ARCH_BODY
+
+/** Overhangs never get shorter than the wheel allows: a bigger wheel pushes them out. */
+export function settle(u: Record<keyof CoupeParams, number>): Record<keyof CoupeParams, number> {
+  const { step } = COUPE_RANGE.frontOverhang
+  const floor = Math.ceil(minOverhang(unitsToM(u.wheelDiameter)) / UNIT_M / step - 1e-6) * step
+  const fit = (v: number) => Math.round(Math.max(v, floor) * 100) / 100
+  return { ...u, frontOverhang: fit(u.frontOverhang), rearOverhang: fit(u.rearOverhang) }
+}
 
 // ── Sheet → meters ───────────────────────────────────────────────────────
 
@@ -118,15 +136,15 @@ const ROOF_TOP: XY = [261, 135.2]
 const TAIL_TOP: XY = [456, 102.8]
 const REAR: XY = [471.2, 72]
 const REAR_LOW: XY = [459.5, 17.4]
-const DECK: XY = [397, 109.6]
 
-/** The drawing (5) and its two ends (0 and 10). Lines in between are blended. */
+/** The drawing without its tail cut (5) and its two ends (0 and 10). */
 interface Bends {
   straight: Seg[]
   drawn: Seg[]
   curved: Seg[]
 }
 
+const ROOF_FRONT: Seg = [ROOF_START, [232, 133.4], [246, 135.2], ROOF_TOP]
 const PARTS: Record<LinePart, Bends> = {
   nose: {
     straight: [[FRONT_LOW, NOSE], [NOSE, HOOD_FRONT]],
@@ -145,27 +163,45 @@ const PARTS: Record<LinePart, Bends> = {
   },
   roof: {
     straight: [[ROOF_START, ROOF_TOP], [ROOF_TOP, TAIL_TOP]],
-    drawn: [[ROOF_START, [232, 133.4], [246, 135.2], ROOF_TOP], [ROOF_TOP, [297, 135.2], [349, 122.8], DECK], [DECK, [415, 104.8], [435, 102.8], TAIL_TOP]],
-    curved: [[ROOF_START, [232, 133.4], [246, 135.2], ROOF_TOP], [ROOF_TOP, [325, 135.2], [402, 122], TAIL_TOP]],
+    drawn: [ROOF_FRONT, [ROOF_TOP, [302, 135.2], [395, 116.5], TAIL_TOP]],
+    curved: [ROOF_FRONT, [ROOF_TOP, [325, 135.2], [402, 122], TAIL_TOP]],
   },
   tail: {
     straight: [[TAIL_TOP, REAR], [REAR, REAR_LOW]],
-    drawn: [[TAIL_TOP, [454, 91.6]], [[454, 91.6], [470.6, 74]], [[470.6, 74], [468.6, 44]], [[468.6, 44], REAR_LOW]],
+    drawn: [[TAIL_TOP, [464.5, 92.5]], [[464.5, 92.5], REAR], [REAR, [468.6, 44]], [[468.6, 44], REAR_LOW]],
     curved: [[TAIL_TOP, [465, 99], [471.2, 88], REAR], [REAR, [471.2, 50], [468, 30], REAR_LOW]],
   },
 }
 
 /**
- * Where the simpler ends are cut so all three have the same pieces to blend:
- * [segment, position along it], last segment first.
+ * Where simpler versions are cut so all three have the same pieces to blend:
+ * [segment, position along it], last segment first. Nose and tail cut at the
+ * height of the drawing's own corners, so a corner slides in or out, never up or down.
  */
-const CUTS: Record<LinePart, [number, number][]> = {
-  nose: [[1, 0.45], [0, 0.64]],
-  hood: [],
-  windshield: [],
-  roof: [[1, 0.7]],
-  tail: [[1, 0.5], [0, 0.35]],
+const CUTS: Record<LinePart, { pieces: number; at: [segment: number, where: { t: number } | { y: number }][] }> = {
+  nose: { pieces: 4, at: [[1, { y: 65.4 }], [0, { y: 41 }]] },
+  hood: { pieces: 1, at: [] },
+  windshield: { pieces: 1, at: [] },
+  roof: { pieces: 3, at: [[1, { t: 0.7 }]] },
+  tail: { pieces: 4, at: [[1, { y: 44 }], [0, { y: 92.5 }]] },
 }
+
+/** Position along a curve that only climbs or only falls, at a given height. */
+function atHeight(b: Bezier, y: number): number {
+  const up = b.p1.y > b.p0.y
+  let [lo, hi] = [0, 1]
+  for (let i = 0; i < 30; i++) {
+    const t = (lo + hi) / 2
+    if (split(b, t)[0].p1.y < y === up) lo = t
+    else hi = t
+  }
+  return (lo + hi) / 2
+}
+
+// The tail cut, at its drawn depth: the roof settles into a small lip…
+const LIP: Seg[] = [[ROOF_TOP, [297, 135.2], [349, 122.8], [397, 109.6]], [[397, 109.6], [415, 104.8], [435, 102.8], TAIL_TOP]]
+// …and the panel under it moves in, from the first point to the second.
+const NOTCH: [XY, XY] = [[464.5, 92.5], [454, 91.6]]
 
 const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 const gap = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y)
@@ -192,31 +228,60 @@ const lerpBezier = (a: Bezier, b: Bezier, t: number): Bezier => ({
   p1: lerp(a.p1, b.p1, t),
 })
 
+const shift = (p: Point, d: Point, k: number): Point => ({ x: p.x + d.x * k, y: p.y + d.y * k })
+const minus = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
+
 function rawParts(lines: Lines, w: Warp): OutlinePart[] {
-  const at = ([x, y]: XY): Point => ({ x: w.x(x), y: w.y(y) })
-  // Where two curves meet smoothly over an axle, both handles use the stretch at
-  // the meeting point, so the joint can't kink when the two spans stretch apart.
-  const handle = (h: XY, node: XY): Point => {
-    if (node !== DECK) return at(h)
-    const o = at(node)
-    const e = at([node[0] + 1, node[1] + 1])
-    return { x: o.x + (h[0] - node[0]) * (e.x - o.x), y: o.y + (h[1] - node[1]) * (e.y - o.y) }
+  // Each curve stretches evenly between its own two ends, so a change in one
+  // overhang can't put a bump in the middle of it.
+  const toMeters = (s: Seg): Bezier => {
+    const [a, b] = [s[0], s[s.length - 1]]
+    const [ax, bx] = [w.x(a[0]), w.x(b[0])]
+    const at = ([x, y]: XY): Point => ({ x: ax + ((x - a[0]) / (b[0] - a[0])) * (bx - ax), y: w.y(y) })
+    if (s.length === 4) return { p0: at(s[0]), c1: at(s[1]), c2: at(s[2]), p1: at(s[3]) }
+    const [p, q] = [at(a), at(b)]
+    return { p0: p, c1: lerp(p, q, 1 / 3), c2: lerp(p, q, 2 / 3), p1: q }
   }
-  const toMeters = (segs: Seg[]) =>
-    segs.map((s): Bezier => {
-      if (s.length === 4) return { p0: at(s[0]), c1: handle(s[1], s[0]), c2: handle(s[2], s[3]), p1: at(s[3]) }
-      const [a, b] = [at(s[0]), at(s[1])]
-      return { p0: a, c1: lerp(a, b, 1 / 3), c2: lerp(a, b, 2 / 3), p1: b }
-    })
+  const pieces = (key: LinePart, segs: Seg[]) => {
+    const out = segs.map(toMeters)
+    if (out.length < CUTS[key].pieces) for (const [i, where] of CUTS[key].at) out.splice(i, 1, ...split(out[i], 't' in where ? where.t : atHeight(out[i], w.y(where.y))))
+    return out
+  }
+
   // Blending happens in meters, after stretching, so "straight" stays straight.
-  return LINE_PARTS.map(({ key }) => {
+  const parts = LINE_PARTS.map(({ key }) => {
     const { straight, drawn, curved } = PARTS[key]
     const v = lines[key] / LINE_MAX
-    const end = toMeters(v < 0.5 ? straight : curved)
-    for (const [i, t] of CUTS[key]) end.splice(i, 1, ...split(end[i], t))
-    const mid = toMeters(drawn)
-    return { part: key, segments: mid.map((m, i) => lerpBezier(m, end[i], Math.abs(v - 0.5) * 2)) }
+    const end = pieces(key, v < 0.5 ? straight : curved)
+    return { part: key, segments: pieces(key, drawn).map((m, i) => lerpBezier(m, end[i], Math.abs(v - 0.5) * 2)) }
   })
+
+  // The tail cut is added on top, so it never changes which way a line bends.
+  const depth = lines.cut / (LINE_MAX / 2)
+  const roof = parts.find((p) => p.part === 'roof')!
+  const smooth = pieces('roof', PARTS.roof.drawn)
+  const [ax, bx] = [w.x(ROOF_TOP[0]), w.x(TAIL_TOP[0])]
+  const onRoof = ([x, y]: XY): Point => ({ x: ax + ((x - ROOF_TOP[0]) / (TAIL_TOP[0] - ROOF_TOP[0])) * (bx - ax), y: w.y(y) })
+  const lip = Math.min(1, depth) // the lip stays small; only the notch gets deeper
+  LIP.forEach((s, i) => {
+    const seg = roof.segments[i + 1]
+    const from = smooth[i + 1]
+    const to = s.map(onRoof)
+    roof.segments[i + 1] = {
+      p0: shift(seg.p0, minus(to[0], from.p0), lip),
+      c1: shift(seg.c1, minus(to[1], from.c1), lip),
+      c2: shift(seg.c2, minus(to[2], from.c2), lip),
+      p1: shift(seg.p1, minus(to[3], from.p1), lip),
+    }
+  })
+
+  const tail = parts.find((p) => p.part === 'tail')!
+  const [n0, n1] = NOTCH.map(([x, y]): Point => ({ x: w.x(x), y: w.y(y) }))
+  const d = minus(n1, n0)
+  const [a, b] = tail.segments
+  tail.segments[0] = { p0: a.p0, c1: shift(a.c1, d, depth / 3), c2: shift(a.c2, d, (depth * 2) / 3), p1: shift(a.p1, d, depth) }
+  tail.segments[1] = { p0: shift(b.p0, d, depth), c1: shift(b.c1, d, (depth * 2) / 3), c2: shift(b.c2, d, depth / 3), p1: b.p1 }
+  return parts
 }
 
 const CORNER_M = { sharp: 0.018, rounded: 0.11 }
@@ -270,8 +335,6 @@ function sample(parts: OutlinePart[], n = 24): Point[] {
 }
 
 // ── Geometry ─────────────────────────────────────────────────────────────
-
-const ARCH_GAP = 0.04 // tire → arch clearance, meters
 
 export interface CoupeGeometry extends Geometry {
   params: CoupeParams
@@ -410,6 +473,7 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
   const belowBelt = h.beltline - archTop
   const fender = Math.min(cover, belowBelt)
   const gapWheels = p.wheelbase - p.wheelDiameter
+  const need = minOverhang(p.wheelDiameter) - 1e-9
 
   return [
     {
@@ -436,6 +500,11 @@ export function coupeChecks(g: CoupeGeometry, box: { length: number; width: numb
       kind: 'wheel', label: 'Body covers the wheels', marks: ['arches'],
       why: 'The wheel arches need at least 3 cm of body above them, or they cut through the hood.',
       pass: fender >= 0.03, value: `${Math.round(fender * 100)} cm`,
+    },
+    {
+      kind: 'wheel', label: 'Bumpers clear the wheels', marks: [...(p.frontOverhang < need ? ['nose' as const] : []), ...(p.rearOverhang < need ? ['tail' as const] : [])],
+      why: 'Each overhang has to hold half a wheel, its arch and a strip of body.',
+      pass: Math.min(p.frontOverhang, p.rearOverhang) >= need, value: wheelsOf(Math.min(p.frontOverhang, p.rearOverhang)),
     },
     {
       kind: 'wheel', label: 'Body sits lower than the wheel tops', marks: ['sill'],
