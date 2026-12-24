@@ -2,6 +2,7 @@
 //   import { ARCHETYPE_PRESETS, hardpoints } from '../lab2d'
 //   ARCHETYPE_PRESETS              → ArchetypePreset[] (core shape, real meters)
 //   hardpoints('coupe', params)    → same line, other proportions
+//   coupeViews(params, lines)      → the drawn coupe as outlines and profiles, real meters
 export {
   ARCHETYPE_PRESETS,
   ARCHETYPE_IDS,
@@ -18,3 +19,4 @@ export {
 } from './archetypes'
 export { build, toCoreHardpoints, uniqueness, type ArchetypeId, type Check, type Geometry, type Hardpoints, type LabHardpoints, type Params, type Shape } from './model'
 export { DEFAULT_LINES, type CoupeParams, type LineKey, type LinePart, type Lines } from './coupe'
+export { coupeViews, type CoupeViews, type HalfPoint, type ProfilePoint, type SideShape, type Split } from './views'

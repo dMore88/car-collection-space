@@ -4,6 +4,7 @@ import { isSize, type AppLimits, type ControlKey } from './appLimits'
 import { COUPE_UNITS, buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { formatUnits } from './format'
+import { endPath, mapPath, pt, sidePath } from './views'
 
 // Technical drawing of the coupe: side, front and rear at one scale, on a wheel
 // grid that never moves. The front axle is pinned to the grid, so the car grows
@@ -43,9 +44,6 @@ const MIRROR = 'M 63.5,100.6 L 72,103 L 74,109.6 L 90,109.6 L 93.6,105 L 90,100.
 const SHEET_CABIN_Y = 100
 const TIRE = { outer: 90, width: 26 }
 
-const mapPath = (d: string, fx: (x: number, y: number) => number, fy: (y: number) => number) =>
-  d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_, x: string, y: string) => `${n(fx(Number(x), Number(y)))},${n(-fy(Number(y)))}`)
-
 // ── Views ────────────────────────────────────────────────────────────────
 
 interface CarProps {
@@ -59,25 +57,14 @@ interface CarProps {
 const GHOST_FILL = { fill: BLUE, fillOpacity: 0.25, stroke: 'none' } as const
 const weights = (ghost?: boolean) => (ghost ? { bold: 0.032, fine: 0.02, strokeOpacity: 0.3 } : { bold: 0.021, fine: 0.013, strokeOpacity: 1 })
 
-const pt = (p: Point) => `${n(p.x)},${n(-p.y)}`
-
 function SideView({ g, marks, ink, ghost }: CarProps) {
   const { bold, fine, strokeOpacity } = weights(ghost)
   const clip = useId()
   const w = warp(g.params)
   const h = g.hardpoints
-  const r = h.wheelDiameter / 2
-  const R = r + g.arch.gap
-  const gc = h.groundClearance
-  const dx = Math.sqrt(Math.max(0, R * R - (gc - r) ** 2))
+  const { body, r, dx, first, last, at, arc } = sidePath(g)
   const color = (m: Mark) => (marks.has(m) ? RED : ink)
 
-  const first = g.outline[0].p0
-  const last = g.outline[g.outline.length - 1].p1
-  const at = (x: number): Point => ({ x, y: gc })
-  const arc = (x: number) => `A ${n(R)} ${n(R)} 0 ${r > gc ? 1 : 0} 0 ${pt(at(x - dx))}`
-  const curves = g.outline.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')
-  const body = `M ${pt(first)} ${curves} L ${pt(at(h.rearAxleX + dx))} ${arc(h.rearAxleX)} L ${pt(at(h.frontAxleX + dx))} ${arc(h.frontAxleX)} Z`
   const { corners } = g.lines
   const window = roundPath(g.window.map((p) => [p.x, -p.y] as const), true, detailRadius(corners) / 100)
 
@@ -132,7 +119,7 @@ function EndView({ g, marks, ink, ghost, art }: CarProps & { art: EndArt }) {
   const inner = outer - (TIRE.width / 70) * g.params.wheelDiameter
   const gc = n(-g.params.rideHeight)
   const top = n(-w.y(tireTop(corners)))
-  const body = d(cornered(art.body, corners))
+  const body = endPath(g, art)
   const outline = marks.has('width') ? RED : ink
   const tire = `M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${top}`
   const half = (
