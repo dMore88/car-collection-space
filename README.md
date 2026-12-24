@@ -10,12 +10,15 @@ Inspired by scale-model car collecting and car-drawing techniques. No real cars 
 ## Who
 Car fans and collectors. Desktop first.
 
-## Pillars
+## Plan
+```mermaid
+flowchart LR
+  G["<b>Garage</b><br/>Keep your collection"] -- New car --> D["<b>2D Workshop</b><br/>Draw the car"]
+  D -- Build --> T["<b>3D Workshop</b><br/>Finish the car"]
+  T -- Edit shape --> D
+  T -- Save --> G
 ```
-1. CLAY        2. SHAPE           3. DRESS               4. STYLE          5. COLLECT
-archetype  →  proportions in  →  wheels, rims, parts, →  render style  →  collector card
-              wheel units         paint, decals                            + garage
-```
+The 2D Workshop is the core of the app. What each place includes is still being defined, starting with the 2D Workshop.
 
 ## Archetypes
 An archetype = **signature line** (fixed) + **proportions** (sliders) + **wheels**.
@@ -31,9 +34,9 @@ The sliders stretch the line but never change its type.
 1. Draw one original car per archetype: side, front and rear views on the wheel grid.
 2. Mark its hardpoints.
 3. Write the rules that keep it recognizable (coupe: the roof falls to the tail in one sweep).
-4. Set the sliders' min and max in the 2D Shape Lab, so every car keeps its line.
+4. Set the sliders' min and max, so every car keeps its line.
 
-Coupe is drawn. Muscle and SUV still use rough proportions until each has its drawing.
+Coupe is in the 2D editor. Muscle and SUV have an approved base shape and are not in the editor yet.
 
 Hardpoints: front bumper · hood front · cowl (windshield base) · roof start · roof end · tail top · rear bumper · beltline · ground clearance.
 
@@ -43,7 +46,7 @@ REAL WORLD (truth)        SCALE 1:64                 WHEEL UNITS (drawing tool)
 car in meters      ÷64 →  car in cm on the desk      proportions counted in wheels
 4.5 m coupe               7.0 cm                     ~7 wheels long
 ```
-- **Models are built in real meters** (Blender and glTF use meters).
+- **Cars are stored in real meters.**
 - **Scale is a display conversion:** "your car measures 7.2 cm at 1:64". v1 has one scale: **1:64**.
 - **Metric everywhere** (cm / mm). Inches only to name rims, as the industry does.
 - **1 unit = one whole 15" wheel with tire ≈ 63 cm real ≈ 1 cm at 1:64. The unit never changes.**
@@ -59,13 +62,15 @@ car in meters      ÷64 →  car in cm on the desk      proportions counted in w
 Off-road tires are named by whole-wheel size (e.g. "33 inch"); use that convention when testing large wheels.
 
 ## v1 scope
+*Starting point. It will change as each workshop is defined.*
+
 | Area | v1 |
 |---|---|
 | Archetypes | Coupe, Muscle, SUV |
 | Scale | 1:64 · metric · 8 × 5 cm box limit |
 | Model style | Original, no logos · simplified scale-model look · soft edges · tinted windows, no interior |
 | Shape (units) | Wheelbase (2.5–6 to explore), front/rear overhang, roof height, width, ride height |
-| Wheels | 3 rim presets 13" / 16" / 20" (large off-road wheels to test in the Lab) · 3 rims · 1 tire |
+| Wheels | 3 rim presets 13" / 16" / 20" (large off-road wheels still to test) · 3 rims · 1 tire |
 | Parts | 2 front bumpers |
 | Paint | Palette + custom color · gloss / metallic / matte · second color (roof or lower body) · rim color |
 | Decals | Race number · 2–3 stripe styles |
@@ -78,10 +83,7 @@ Off-road tires are named by whole-wheel size (e.g. "33 inch"); use that conventi
 **Not defined yet.** Research first: stylized 3D render, soft 3D illustration, 3D diorama, miniature render, 3D editorial illustration, grainy 3D render, clay render. Sources: Behance, Dribbble, ArtStation, Awwwards (three.js), Pinterest.
 
 ## How
-```
-Blender (makes the models) ──.glb──► Three.js (shows them live in the browser: light, sliders, styles)
-```
-Three.js is enough for the app, including the realistic style. Blender's offline renderer is only for pre-rendered images or video (optional portfolio shots).
+Everything runs in the browser. The 2D drawing holds the car's measures and points, and Three.js builds the 3D car from them. No Blender.
 
 | Layer | Pick |
 |---|---|
@@ -89,17 +91,13 @@ Three.js is enough for the app, including the realistic style. Blender's offline
 | 3D | Three.js via React Three Fiber + drei |
 | State | Zustand |
 | UI | Tailwind |
-| Assets | Blender → glTF/GLB, compressed |
-| Hosting | Vercel or Cloudflare Pages (preview per PR) |
+| Hosting | Vercel (preview per PR) |
 
-## Internal tools
-Reached by URL only (`/lab/2d`, `/lab/3d`). Users never see a link to them.
-- **2D Shape Lab:** each archetype's signature line as a vector profile on the wheel grid, plus sliders, to check the line survives every proportion.
-- **3D Lab** (`/lab/3d`): sliders with no limits, to test the look and set the app's limits.
-- **`limits.json`:** the one file with the rules the production app reads (always inside the 8 × 5 cm box).
+## Where it is today
+- `/lab/2d`: the editor that becomes the 2D Workshop.
+- `/lab/3d`: the 3D tests that become the 3D Workshop.
+- `/`: a first wireframe of the app, from before this plan.
 
-```
-Labs (free sliders) ──export──► limits.json ──► App (limited sliders)
-```
+The app doesn't link to the labs yet.
 
-See [ROADMAP.md](ROADMAP.md) for milestones and backlog.
+See [ROADMAP.md](ROADMAP.md) for the backlog.
