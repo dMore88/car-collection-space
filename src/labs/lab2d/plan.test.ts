@@ -29,6 +29,8 @@ const MIXES = Array.from({ length: 3000 }, (_, i): [Partial<Units>, Top] => {
     Object.fromEntries(TOP_KEYS.map((k) => [k, pick(0, LINE_MAX)])) as Top,
   ]
 })
+/** The mixes run in four parts, so a slow machine finishes each one in time. */
+const PARTS = [0, 1, 2, 3]
 
 describe('the coupe from above', () => {
   it('starts as the approved option B', () => {
@@ -43,21 +45,24 @@ describe('the coupe from above', () => {
     expect(failed(handed(car()))).toEqual([])
   })
 
-  it('never shows a tire, at any slider mix', () => {
-    for (const [u, t] of MIXES) {
+  it.each(PARTS)('never shows a tire, at any slider mix: %i', (part) => {
+    for (const [u, t] of MIXES.slice(part * 750, (part + 1) * 750)) {
       const c = car(u, t)
       expect(tireCover(c, coupeTopView(c).body)).toBeGreaterThanOrEqual(0)
     }
   })
 
-  it('is as long and as wide as the other views, at any slider mix', () => {
-    for (const [u, t] of MIXES) {
+  it.each(PARTS)('is as long and as wide as the other views, at any slider mix: %i', (part) => {
+    for (const [u, t] of MIXES.slice(part * 750, (part + 1) * 750)) {
       const c = car(u, t)
       const { body } = coupeTopView(c)
       expect(body[0]).toEqual({ x: 0, z: 0 })
       expect(body[body.length - 1].x).toBeCloseTo(c.points.rearBumper.x, 9)
       expect(Math.max(...body.map((p) => p.z))).toBeCloseTo(c.sizes.bodyWidth / 2, 9)
-      for (let i = 1; i < body.length; i++) expect(body[i].x - body[i - 1].x).toBeGreaterThan(-1e-9)
+      // One expect per car: thousands of them are what makes this slow.
+      let step = Infinity
+      for (let i = 1; i < body.length; i++) step = Math.min(step, body[i].x - body[i - 1].x)
+      expect(step).toBeGreaterThan(-1e-9)
       expect(body.every((p) => Number.isFinite(p.x) && p.z >= 0)).toBe(true)
     }
   })
@@ -76,7 +81,7 @@ describe('the coupe from above', () => {
   it.each(TOP_KEYS)('%s changes the top view and nothing else', (k) => {
     const [a, b] = [0, LINE_MAX].map((v) => buildCoupe(params(), DEFAULT_LINES, { ...DEFAULT_TOP, [k]: v }))
     expect(a.top.body).not.toEqual(b.top.body)
-    expect({ ...a.car, plan: 0 }).toEqual({ ...b.car, plan: 0 })
+    expect({ ...a.car, plan: 0, body: 0 }).toEqual({ ...b.car, plan: 0, body: 0 }) // the body anchors go along with the edge
     expect(a.outline).toEqual(b.outline)
   })
 
@@ -88,7 +93,7 @@ describe('the coupe from above', () => {
 
   it('the page draws the same line the 3D Lab reads', () => {
     const g = buildCoupe(params(), DEFAULT_LINES)
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'wheelbase', preview: () => g, onPick: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, lines: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'wheelbase', preview: () => g, onPick: () => {}, onNudge: () => {} }))
     const { body, cabin, roof } = coupeTopView(g.car)
     for (const [name, line] of Object.entries({ body, cabin, roof })) {
       const d = html.match(new RegExp(`data-top="${name}" d="M ([^"]+)"`))![1]
@@ -100,10 +105,10 @@ describe('the coupe from above', () => {
 
   it('every view has its points, and only the one in use starts lit', () => {
     const g = buildCoupe(params(), DEFAULT_LINES)
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'middleRound', preview: () => g, onPick: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, lines: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'middleRound', preview: () => g, onPick: () => {}, onNudge: () => {} }))
     const views = html.split(/aria-label="(?=[A-Z][a-z]+ view: points")/).slice(1)
-    expect(views.map((v) => [v.split(':')[0], v.match(/role="button"/g)!.length])).toEqual([['Side view', 13], ['Top view', 3], ['Front view', 2], ['Rear view', 2]])
-    expect([...html.matchAll(/aria-label="([^"]+)" aria-pressed="true"/g)].map((m) => m[1])).toEqual(['Middle anchor'])
+    expect(views.map((v) => [v.split(':')[0], v.match(/role="button"/g)!.length])).toEqual([['Side view', 26], ['Top view', 24], ['Front view', 13], ['Rear view', 13]])
+    expect([...html.matchAll(/aria-label="([^"]+)" aria-pressed="true"/g)].map((m) => m[1])).toEqual(['W2 Widest line, door', 'W2 Widest line, door'])
   })
 
   it('leaves coupeViews alone', () => {
@@ -142,7 +147,7 @@ describe('checkArchetype, from above', () => {
   })
 
   it('hands the anchor limits over', () => {
-    expect(exportLimits({ ...DEFAULT_LIMITS, middleZ: [3, 8] }).plan.middle).toEqual({ z: [3, 8], x: [0, 10], round: [0, 10] })
+    expect(exportLimits({ ...DEFAULT_LIMITS, middleZ: [3, 8] }).plan.middle).toEqual({ z: [3, 8], x: [0, 10], y: [-7, 12], round: [0, 10] })
     expect(Object.keys(exportLimits(DEFAULT_LIMITS).lines)).toEqual(Object.keys(DEFAULT_LINES))
   })
 })

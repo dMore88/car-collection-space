@@ -9,7 +9,7 @@ type Corners = readonly [sharp: string, drawn: string, rounded: string]
 export interface EndArt {
   body: Corners
   glass: Corners
-  /** Lamps, grille and panel lines: straight-sided, rounded by rule. */
+  /** Panel lines. Lamps, grille and the rest are in details.ts. */
   rest: string[]
 }
 
@@ -26,9 +26,6 @@ export const FRONT: EndArt = {
   ],
   rest: [
     'M 62,95.4 L 45,67 L 0,64',
-    'M 50,64.6 L 87,77 L 88.6,71 L 59,61.4 Z',
-    'M 0,53 L 42,53 L 50,43 L 42,26.4 L 0,26.4',
-    'M 62,39 L 87,42 L 84,27.6 L 65,26.4 Z',
   ],
 }
 
@@ -46,12 +43,8 @@ export const REAR: EndArt = {
     'M 0,128.6 C 13,128.6 22,127.2 28.5,124 Q 34,121 38,116 C 40.5,112.8 43,110.5 45,108.4 Q 48,104.6 41,104 C 30,103.2 15,103 0,103',
   ],
   rest: [
-    'M 40,87.6 L 85.6,89.6 L 89.8,79.4 L 51,81.4 Z',
     'M 0,84.6 L 45,84.6',
-    'M 0,73 L 27,73 L 24,59 L 0,59',
     'M 0,52 L 93,52',
-    'M 0,34 L 50,34 L 58,16',
-    'M 62,29 L 80,29 L 78,22.6 L 64,22.6 Z',
   ],
 }
 

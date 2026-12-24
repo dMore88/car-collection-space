@@ -3,8 +3,9 @@
 // for src/core. Only the coupe has rules for now.
 
 import { BOX_MAX_M, mToUnits } from '../../core'
+import { bodyOutOfRange } from './body'
 import { PLAN_KEYS, isCar } from './car'
-import { COUPE_RANGE, coupeChecks, coupeParams, crossedPoints, drawCoupe } from './coupe'
+import { COUPE_RANGE, coupeChecks, coupeParams, crossedPoints, drawCoupe, outlinesOf } from './coupe'
 import type { Check } from './model'
 import { anchorsOutOfRange } from './plan'
 
@@ -29,11 +30,13 @@ export function checkArchetype(car: unknown): Check[] {
   if (!anchors.pass || !within.pass) return [complete, order, anchors, within]
   const strays = anchorsOutOfRange(car, plan)
   const reach = check('Top view points are in the coupe’s range', strays.length === 0, strays.join(', ') || 'yes')
+  const far = bodyOutOfRange(car, outlinesOf(car))
+  const skin = check('Body points are in the coupe’s range', far.length === 0, far.join(', ') || 'yes')
   const outside = Object.entries(coupeParams(car)).filter(([k, v]) => {
     const { min, max } = COUPE_RANGE[k as keyof typeof COUPE_RANGE]
     return mToUnits(v) < min - 1e-3 || mToUnits(v) > max + 1e-3
   })
   const range = check('Sizes are in the coupe’s range', outside.length === 0, outside.map(([k]) => k).join(', ') || 'yes')
   const rules = coupeChecks(drawCoupe(car), BOX_MAX_M).filter((c) => c.label !== order.label).map(({ kind, label, pass, value }) => ({ kind, label, pass, value }))
-  return [complete, order, anchors, within, reach, range, ...rules]
+  return [complete, order, anchors, within, reach, skin, range, ...rules]
 }

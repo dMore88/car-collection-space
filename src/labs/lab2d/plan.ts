@@ -154,7 +154,17 @@ function shoulderReach(corner: TopPoint, shoulder: TopPoint, edge: number): numb
 const CORNER_REACH = 0.3 // meters rounded at an anchor with round 10
 const FACE = 0.6 // how square the nose and the tail are between the two corners
 
-function bodyOutline(car: Car, plan: Record<PlanKey, PlanPoint>): TopPoint[] {
+/** The edge of the body from above, one half, nose to tail. */
+export function bodyOutline(car: Car): TopPoint[] {
+  const known = edges.get(car)
+  if (known) return known
+  const out = traceEdge(car, car.plan ?? coupePlan(coupeParams(car)))
+  edges.set(car, out)
+  return out
+}
+const edges = new WeakMap<Car, TopPoint[]>()
+
+function traceEdge(car: Car, plan: Record<PlanKey, PlanPoint>): TopPoint[] {
   const { frontAxle, rearAxle, length, radius, half } = measures(car)
   const { front, middle, rear } = plan
   const wide = (x: number): TopPoint => ({ x, z: half })
@@ -222,7 +232,7 @@ export function coupeTopView(car: Car): TopView {
   const cabin = glasshouse({ front: cowl.x, back: roofEnd.x + 0.933 * slope, frontBow: 0.19 * rake, backBow: 0.14 * slope, half, taper, shoulder, backReach: 0.03 })
   const roof = glasshouse({ front: roofStart.x, back: roofEnd.x + 0.291 * slope, frontBow: 0.128 * rake, backBow: -0.07 * slope, half: half * ROOF_SHARE, taper, shoulder, backReach: 0.02 })
   return {
-    body: bodyOutline(car, plan),
+    body: bodyOutline(car),
     cabin: cabin.outline,
     roof: roof.outline,
     windshield: { base: cabin.front, top: roof.front },

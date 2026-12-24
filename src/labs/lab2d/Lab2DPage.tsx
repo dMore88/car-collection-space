@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BOX_MAX_M, SCALE, mToScaleCm, mToUnits, unitsToM } from '../../core'
-import { DEFAULT_LIMITS, exportLimits, isPoint, isSize, isTop, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
-import { PLAN_KEYS, POINT_KEYS, type PlanKey, type PointKey } from './car'
+import { DEFAULT_LIMITS, exportLimits, isBody, isPoint, isSize, isTop, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
+import { BODY_ROUND, type BodyEdits } from './body'
+import type { BodyKey } from './car'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
   COUPE_UNITS,
@@ -9,6 +10,7 @@ import {
   LINE_MAX,
   LINE_PARTS,
   buildCoupe,
+  moveAnchor,
   coupeChecks,
   paramsFromUnits,
   settle,
@@ -22,7 +24,8 @@ import {
 import { formatUnits } from './format'
 import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from './index'
 import { DEFAULT_TOP, type Top } from './plan'
-import { POINT_NAME, pointControls } from './points'
+import { ANCHOR_LINES, ANCHORS, MOVES, MOVE_LABEL, anchorControls, type AnchorKey, type Move } from './points'
+import { bodyForLab3D } from './surface'
 
 // 2D Shape Lab: one base drawing per archetype. Sliders stretch it in wheel
 // steps, line controls bend it, and any broken rule turns its part red.
@@ -31,13 +34,13 @@ import { POINT_NAME, pointControls } from './points'
 type Units = Record<keyof CoupeParams, number>
 
 // The panel, one group open at a time.
-type GroupId = 'wheels' | 'body' | 'ends' | 'lines' | 'side' | 'top'
+type GroupId = 'wheels' | 'body' | 'ends' | 'lines' | 'anchors'
 const SIZE_GROUPS: { id: GroupId; title: string; keys: (keyof CoupeParams)[] }[] = [
   { id: 'wheels', title: 'Wheels', keys: ['wheelDiameter', 'wheelbase', 'rideHeight'] },
   { id: 'body', title: 'Body and cabin', keys: ['bodyHeight', 'width', 'cabinHeight', 'cabinWidth'] },
   { id: 'ends', title: 'Front and rear', keys: ['frontOverhang', 'rearOverhang'] },
 ]
-const groupOf = (k: ControlKey): GroupId => (isTop(k) ? 'top' : isPoint(k) ? 'side' : (SIZE_GROUPS.find((s) => (s.keys as string[]).includes(k))?.id ?? 'lines'))
+const groupOf = (k: ControlKey): GroupId => (isTop(k) || isPoint(k) || isBody(k) ? 'anchors' : (SIZE_GROUPS.find((s) => (s.keys as string[]).includes(k))?.id ?? 'lines'))
 
 const SIZE_LABEL: Record<keyof CoupeParams, string> = {
   wheelbase: 'Wheelbase',
@@ -52,6 +55,7 @@ const SIZE_LABEL: Record<keyof CoupeParams, string> = {
 }
 const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'base', label: 'Default car (blue)' },
+  { key: 'lines', label: 'Body lines' },
   { key: 'measures', label: 'Measures' },
   { key: 'hardpoints', label: 'Hardpoints' },
   { key: 'grid', label: 'Wheel grid' },
@@ -63,15 +67,13 @@ const LINE_CONTROLS: { key: LineKey; label: string; ends: [string, string] }[] =
   { key: 'corners', label: 'Corners', ends: ['sharp', 'rounded'] },
 ]
 
-const ANCHOR_LABEL: Record<PlanKey, string> = { front: 'Front', middle: 'Middle', rear: 'Rear' }
-const ANCHOR_CONTROLS = [
-  { part: 'Z', label: 'In / out', ends: ['narrow', 'wide'] },
-  { part: 'X', label: 'Forward / back', ends: ['forward', 'back'] },
-  { part: 'Round', label: 'Round', ends: ['sharp', 'soft'] },
-] as const
+/** Names for the ends of the anchor sliders that count steps instead of centimeters. */
+const STEP_ENDS: Partial<Record<Move, [string, string]>> = { x: ['forward', 'back'], z: ['narrow', 'wide'], round: ['sharp', 'soft'] }
 
 const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
 const UNIQUE = uniqueness(ARCHETYPES.coupe, PRESETS.coupe.shape, PRESETS.coupe.params)
+
+type Edits = PointEdits & BodyEdits
 
 const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d
 const roundDeep = (o: unknown): unknown =>
@@ -191,7 +193,6 @@ function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, on
   )
 }
 
-const POINT_LABELS = ['Left / right', 'Up / down', 'Round'] as const
 const signedCm = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} cm`
 
 const heading = 'text-xs font-semibold text-neutral-900'
@@ -200,59 +201,72 @@ export function Lab2DPage() {
   const [units, setUnits] = useState<Units>(COUPE_UNITS)
   const [lines, setLines] = useState<Lines>(DEFAULT_LINES)
   const [top, setTop] = useState<Top>(DEFAULT_TOP)
-  const [edits, setEdits] = useState<PointEdits>({})
-  const [point, setPoint] = useState<PointKey>('frontChin')
-  const [anchor, setAnchor] = useState<PlanKey>('front')
+  const [edits, setEdits] = useState<Edits>({})
+  const [anchor, setAnchor] = useState<AnchorKey>('frontChin')
   const [open, setOpen] = useState<GroupId | null>('wheels')
   const [picked, setPicked] = useState<{ key: ControlKey } | null>(null)
-  const [show, setShow] = useState<Layers>({ base: true, measures: true, hardpoints: true, grid: true })
+  const [show, setShow] = useState<Layers>({ base: true, lines: true, measures: true, hardpoints: true, grid: true })
   const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
   const [limits, setLimits] = useState<AppLimits>(loadLimits)
   const [active, setActive] = useState<ControlKey>('wheelbase')
   useEffect(() => saveLimits(limits), [limits])
 
-  // A point clicked on the drawing: open its group, then move to its slider.
-  const pick = (key: ControlKey, at?: PointKey) => {
+  // A point clicked on the drawing: open its group and show its slider.
+  // The focus stays on the point, so the arrow keys move it.
+  const pick = (key: ControlKey, at?: AnchorKey) => {
     setActive(key)
-    setOpen(at ? 'side' : groupOf(key))
-    if (at) setPoint(at)
-    if (isTop(key)) setAnchor(PLAN_KEYS.find((k) => key.startsWith(k))!)
+    setOpen(at ? 'anchors' : groupOf(key))
+    if (at) setAnchor(at)
     setPicked({ key })
   }
   useEffect(() => {
     const slider = picked && document.getElementById(picked.key)
-    slider?.focus({ preventScroll: true })
     slider?.parentElement?.scrollIntoView({ block: 'nearest' })
   }, [picked])
   const group = (id: GroupId) => ({ open: open === id, onToggle: () => setOpen((o) => (o === id ? null : id)) })
 
-  const valueOf = (k: ControlKey): number => (isSize(k) ? units[k] : isTop(k) ? top[k] : isPoint(k) ? (edits[k] ?? (k.endsWith(':round') ? lines.corners : 0)) : lines[k])
+  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top, edits), [units, lines, top, edits])
+  const valueOf = (k: ControlKey): number => (isSize(k) ? units[k] : isTop(k) ? top[k] : isPoint(k) ? (edits[k] ?? (k.endsWith(':round') ? lines.corners : 0)) : isBody(k) ? (edits[k] ?? (k.endsWith(':round') ? BODY_ROUND[k.split(':')[0] as BodyKey] : 0)) : lines[k])
   /** The car with one control at another value. */
-  const carAt = (k: ControlKey, v: number, l: Lines = lines, e: PointEdits = edits) =>
+  const carAt = (k: ControlKey, v: number, l: Lines = lines, e: Edits = edits) =>
     buildCoupe(
       paramsFromUnits(isSize(k) ? (k === 'wheelDiameter' ? settle({ ...units, [k]: v }) : { ...units, [k]: v }) : units),
-      isSize(k) || isTop(k) || isPoint(k) ? l : { ...l, [k]: v },
+      isSize(k) || isTop(k) || isPoint(k) || isBody(k) ? l : { ...l, [k]: v },
       isTop(k) ? { ...top, [k]: v } : top,
-      isPoint(k) ? { ...e, [k]: v } : e,
+      isPoint(k) || isBody(k) ? { ...e, [k]: v } : e,
     )
-  // Rounding never affects a rule, so the checks skip that work.
-  const sharp = Object.fromEntries(Object.entries(edits).filter(([k]) => !k.endsWith(':round'))) as PointEdits
+  // Rounding the side outline never affects a rule, so the checks skip that work.
+  const sharp = Object.fromEntries(Object.entries(edits).filter(([k]) => !(isPoint(k as ControlKey) && k.endsWith(':round')))) as Edits
   const checksAt = (k: ControlKey) => (v: number) => {
-    const rounding = k === 'corners' || k.endsWith(':round')
+    if (isBody(k)) return coupeChecks(moveAnchor(g, k, v), BOX_MAX_M)
+    const rounding = k === 'corners' || (isPoint(k) && k.endsWith(':round'))
     return coupeChecks(rounding ? carAt('nose', lines.nose, { ...lines, corners: DEFAULT_LINES.corners }, sharp) : carAt(k, v, { ...lines, corners: DEFAULT_LINES.corners }, sharp), BOX_MAX_M)
   }
   const change = (k: ControlKey) => (v: number) => {
     if (isSize(k)) setUnits((u) => settle({ ...u, [k]: v }))
     else if (isTop(k)) setTop((t) => ({ ...t, [k]: v }))
-    else if (isPoint(k)) setEdits((e) => ({ ...e, [k]: v }))
+    else if (isPoint(k) || isBody(k)) setEdits((e) => ({ ...e, [k]: v }))
     else setLines((l) => ({ ...l, [k]: v }))
+  }
+
+  const nudge = (k: ControlKey, way: 1 | -1) => {
+    const { min, max, step } = rangeOf(k)
+    change(k)(round(Math.min(max, Math.max(min, valueOf(k) + way * step)), 2))
+  }
+  const controls = anchorControls(anchor)
+  const own = Object.values(controls)
+  const moved = own.some((k) => (isSize(k) ? units[k] !== COUPE_UNITS[k] : isTop(k) ? top[k] !== DEFAULT_TOP[k] : k in edits))
+  const resetAnchor = () => {
+    setUnits((u) => settle({ ...u, ...Object.fromEntries(own.filter(isSize).map((k) => [k, COUPE_UNITS[k]])) }))
+    setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(own as string[]).includes(k))))
+    setTop((t) => ({ ...t, ...Object.fromEntries(own.filter(isTop).map((k) => [k, DEFAULT_TOP[k]])) }))
   }
 
   const control = (key: ControlKey) => ({
     id: key,
     value: valueOf(key),
-    format: isSize(key) ? formatUnits : isPoint(key) && !key.endsWith(':round') ? signedCm : String,
+    format: isSize(key) ? formatUnits : (isPoint(key) || isBody(key)) && !key.endsWith(':round') ? signedCm : String,
     checksAt: checksAt(key),
     onChange: change(key),
     limit: limits[key],
@@ -265,7 +279,6 @@ export function Lab2DPage() {
     isActive: active === key,
   })
 
-  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top, edits), [units, lines, top, edits])
   const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
   const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
   const failed = checks.filter((c) => !c.pass).length
@@ -274,10 +287,10 @@ export function Lab2DPage() {
   const json = useMemo(
     () =>
       JSON.stringify(
-        roundDeep({ car: g.car, appLimits: exportLimits(limits) }),
+        roundDeep({ car: g.car, body: bodyForLab3D(g), appLimits: exportLimits(limits) }),
         null,
         2,
-      ),
+      ).replace(/\[[\s\d.,-]+\]/g, (list) => list.replace(/\s+/g, ' ')),
     [g, limits],
   )
   const sw = swept?.lines === lines ? swept.r : null
@@ -315,7 +328,7 @@ export function Lab2DPage() {
           ))}
         </section>
 
-        <p className="text-xs text-neutral-500">Click a point on the drawing to get its slider. Red breaks a rule, blue is the app's min and max.</p>
+        <p className="text-xs text-neutral-500">Click a point on the drawing to get its sliders, then move it with the arrow keys. Red breaks a rule, blue is the app's min and max.</p>
 
         <div className="border-b border-neutral-200">
           {SIZE_GROUPS.map(({ id, title, keys }) => (
@@ -332,57 +345,44 @@ export function Lab2DPage() {
             ))}
           </Group>
 
-          <Group title="Side view points" hint="eleven points" {...group('side')}>
+          <Group title="Anchors" hint={`${Object.keys(ANCHORS).length} anchors`} open={open === 'anchors'} onToggle={() => {
+            if (open !== 'anchors') setActive(Object.values(controls)[0])
+            group('anchors').onToggle()
+          }}>
             <select
-              aria-label="Point"
-              value={point}
+              aria-label="Anchor"
+              value={anchor}
               onChange={(e) => {
-                const k = e.target.value as PointKey
-                setPoint(k)
-                setActive(pointControls(k)[0])
+                const k = e.target.value as AnchorKey
+                setAnchor(k)
+                setActive(Object.values(anchorControls(k))[0])
               }}
               className="w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs font-medium"
             >
-              {POINT_KEYS.map((k) => (
-                <option key={k} value={k}>
-                  {POINT_NAME[k]}
-                </option>
+              {ANCHOR_LINES.map(({ line, anchors }) => (
+                <optgroup key={line} label={line}>
+                  {anchors.map(({ key, code, name }) => (
+                    <option key={key} value={key}>
+                      {code} · {name}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
-            {pointControls(point).map((key, i) => (
-              <Stepper key={key} {...control(key)} label={isSize(key) ? `${POINT_LABELS[i]}: ${SIZE_LABEL[key].toLowerCase()}` : POINT_LABELS[i]} ends={i === 2 ? ['sharp', 'soft'] : undefined} />
-            ))}
+            {MOVES.map((move) => {
+              const key = controls[move]
+              if (!key) return null
+              const steps = isTop(key) || move === 'round'
+              return <Stepper key={key} {...control(key)} label={isSize(key) ? `${MOVE_LABEL[move]}: ${SIZE_LABEL[key].toLowerCase()}` : MOVE_LABEL[move]} ends={steps ? STEP_ENDS[move] : undefined} />
+            })}
             <button
               type="button"
-              disabled={!Object.keys(edits).some((k) => k.startsWith(`${point}:`))}
-              onClick={() => setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`${point}:`))) as PointEdits)}
+              disabled={!moved}
+              onClick={resetAnchor}
               className="w-full rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40"
             >
-              Reset this point
+              Reset this anchor
             </button>
-          </Group>
-
-          <Group title="Top view points" hint="three anchors" {...group('top')}>
-          <div className="flex gap-1">
-            {PLAN_KEYS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={k === anchor}
-                onClick={() => {
-                  setAnchor(k)
-                  setActive(`${k}Z`)
-                }}
-                className={`flex-1 rounded px-2 py-1 text-xs font-medium ${k === anchor ? 'bg-blue-600 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}`}
-              >
-                {ANCHOR_LABEL[k]}
-              </button>
-            ))}
-          </div>
-          {ANCHOR_CONTROLS.map(({ part, label, ends }) => {
-            const key = `${anchor}${part}` as const
-            return <Stepper key={key} {...control(key)} label={label} ends={ends} />
-          })}
           </Group>
         </div>
 
@@ -405,7 +405,7 @@ export function Lab2DPage() {
 
       <section className="min-h-0 overflow-y-auto bg-white">
         <CoupeDrawing
-          g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} preview={carAt} onPick={pick}
+          g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} anchor={open === 'anchors' ? anchor : undefined} preview={(k, v) => (isBody(k) ? moveAnchor(g, k, v) : carAt(k, v))} onPick={pick} onNudge={nudge}
         />
 
         <div className="border-t border-neutral-200 p-4">
