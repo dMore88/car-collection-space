@@ -21,17 +21,19 @@ archetype  →  proportions in  →  wheels, rims, parts, →  render style  →
 An archetype = **signature line** (fixed) + **proportions** (sliders) + **wheels**.
 The sliders stretch the line but never change its type.
 
-| Archetype | Signature line *(hypothesis, to validate in the 2D Shape Lab)* |
+| Archetype | Signature line |
 |---|---|
 | Coupe | Roofline sweeps into the tail in one smooth curve |
 | Muscle | Long hood, short trunk, flat roof, kick-up over the rear wheel |
 | SUV | Upright boxy cabin, high beltline, tall ground clearance |
 
 ### How a signature line is defined
-1. Collect 5–10 side-view photos of real cars per archetype, from different makers.
-2. Overlay them on the wheel grid and mark the same hardpoints on each.
-3. Average the hardpoints → the archetype's line. No single real car survives the average.
-4. Stylize it for the scale-model look.
+1. Draw one original car per archetype: side, front and rear views on the wheel grid.
+2. Mark its hardpoints.
+3. Write the rules that keep it recognizable (coupe: the roof falls to the tail in one sweep).
+4. Set the sliders' min and max in the 2D Shape Lab, so every car keeps its line.
+
+Coupe is drawn. Muscle and SUV still use rough proportions until each has its drawing.
 
 Hardpoints: front bumper · hood front · cowl (windshield base) · roof start · roof end · tail top · rear bumper · beltline · ground clearance.
 
@@ -91,8 +93,9 @@ Three.js is enough for the app, including the realistic style. Blender's offline
 | Hosting | Vercel or Cloudflare Pages (preview per PR) |
 
 ## Internal tools
+Reached by URL only (`/lab/2d`, `/lab/3d`). Users never see a link to them.
 - **2D Shape Lab:** each archetype's signature line as a vector profile on the wheel grid, plus sliders, to check the line survives every proportion.
-- **3D Lab** (`/lab`): sliders with no limits, to test the look and set the app's limits.
+- **3D Lab** (`/lab/3d`): sliders with no limits, to test the look and set the app's limits.
 - **`limits.json`:** the one file with the rules the production app reads (always inside the 8 × 5 cm box).
 
 ```
