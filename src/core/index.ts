@@ -2,3 +2,4 @@
 export * from './measures'
 export * from './hardpoints'
 export * from './limits'
+export * from './car'
