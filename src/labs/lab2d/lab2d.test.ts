@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BOX_MAX_M, UNIT_M, bodyLength, unitsToM } from '../../core'
 import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, LINE_MAX, LINE_PARTS, buildCoupe, coupeChecks, paramsFromUnits, settle, warp, type Lines } from './coupe'
 import { FRONT, REAR, cornered } from './endViews'
-import { DEFAULT_LIMITS, isSize, readLimits, type ControlKey } from './appLimits'
-import { ARCHETYPE_IDS, ARCHETYPE_PRESETS, ARCHETYPES, PRESETS, geometry, labRanges, runChecks, sweep, uniqueness } from './index'
+import { ARCHETYPE_IDS, ARCHETYPE_PRESETS, ARCHETYPES, LAB_LIMITS_UNITS, PRESETS, geometry, labRanges, runChecks, sweep, uniqueness } from './index'
 import { outlineY } from './model'
 import { REFERENCES } from './references'
 
@@ -105,9 +104,8 @@ describe('coupe drawing', () => {
     expect(broken({ cabinWidth: 2.4 })).toEqual(['body', 'cabinWidth', 'doors']) // it also sticks out of the doors and past the shoulder
   })
 
-  it('app limits sit inside the editor range and around the default', () => {
-    for (const [k, [min, max]] of Object.entries(DEFAULT_LIMITS) as [ControlKey, readonly [number, number]][]) {
-      if (!isSize(k)) continue
+  it('the tested ranges sit inside the editor range and around the default', () => {
+    for (const [k, [min, max]] of Object.entries(LAB_LIMITS_UNITS.coupe) as [keyof typeof COUPE_UNITS, [number, number]][]) {
       expect(min).toBeGreaterThanOrEqual(COUPE_RANGE[k].min)
       expect(max).toBeLessThanOrEqual(COUPE_RANGE[k].max)
       expect(COUPE_UNITS[k]).toBeGreaterThanOrEqual(min)
@@ -164,12 +162,6 @@ describe('coupe drawing', () => {
     }
   })
 
-  it('saved limits: keeps valid ones, ignores broken ones', () => {
-    const l = readLimits({ wheelbase: [3.5, 4.2], width: [3, 2], roof: ['a', 4], cut: [2, 99] })
-    expect(l.wheelbase).toEqual([3.5, 4.2])
-    expect(l).toMatchObject({ width: DEFAULT_LIMITS.width, roof: DEFAULT_LIMITS.roof, cut: DEFAULT_LIMITS.cut })
-    expect(readLimits('nope')).toEqual(DEFAULT_LIMITS)
-  })
   it('corners: 5 is the drawing, 0 and 10 differ clearly in the front and rear views', () => {
     const nums = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number)
     const commands = (d: string) => d.replace(/[^A-Z]/g, '')

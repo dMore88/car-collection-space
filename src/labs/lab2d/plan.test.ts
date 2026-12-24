@@ -2,7 +2,6 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BOX_MAX_M } from '../../core'
-import { DEFAULT_LIMITS, exportLimits } from './appLimits'
 import { PLAN_KEYS, isCar, type Car, type PlanKey, type PlanPoint } from './car'
 import { checkArchetype } from './checkArchetype'
 import { CoupeDrawing } from './CoupeDrawing'
@@ -93,7 +92,7 @@ describe('the coupe from above', () => {
 
   it('the page draws the same line the 3D Lab reads', () => {
     const g = buildCoupe(params(), DEFAULT_LINES)
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, lines: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'wheelbase', preview: () => g, onPick: () => {}, onNudge: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, lines: false, hardpoints: false, measures: false }, anchor: null, onPick: () => {}, onNudge: () => {} }))
     const { body, cabin, roof } = coupeTopView(g.car)
     for (const [name, line] of Object.entries({ body, cabin, roof })) {
       const d = html.match(new RegExp(`data-top="${name}" d="M ([^"]+)"`))![1]
@@ -105,9 +104,9 @@ describe('the coupe from above', () => {
 
   it('every view has its points, and only the one in use starts lit', () => {
     const g = buildCoupe(params(), DEFAULT_LINES)
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, lines: false, hardpoints: false, measures: false }, limits: DEFAULT_LIMITS, active: 'middleRound', preview: () => g, onPick: () => {}, onNudge: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<never>(), show: { grid: false, base: false, lines: false, hardpoints: false, measures: false }, anchor: 'middle', onPick: () => {}, onNudge: () => {} }))
     const views = html.split(/aria-label="(?=[A-Z][a-z]+ view: points")/).slice(1)
-    expect(views.map((v) => [v.split(':')[0], v.match(/role="button"/g)!.length])).toEqual([['Side view', 26], ['Top view', 24], ['Front view', 13], ['Rear view', 13]])
+    expect(views.map((v) => [v.split(':')[0], v.match(/role="button"/g)!.length])).toEqual([['Side view', 33], ['Top view', 26], ['Front view', 14], ['Rear view', 14]])
     expect([...html.matchAll(/aria-label="([^"]+)" aria-pressed="true"/g)].map((m) => m[1])).toEqual(['W2 Widest line, door', 'W2 Widest line, door'])
   })
 
@@ -144,10 +143,5 @@ describe('checkArchetype, from above', () => {
 
   it('every anchor setting passes on the default car', () => {
     for (const k of TOP_KEYS) for (const v of [0, LINE_MAX]) expect([k, v, coupeChecks(buildCoupe(params(), DEFAULT_LINES, { ...DEFAULT_TOP, [k]: v }), BOX_MAX_M).filter((x) => !x.pass).map((x) => x.label)]).toEqual([k, v, []])
-  })
-
-  it('hands the anchor limits over', () => {
-    expect(exportLimits({ ...DEFAULT_LIMITS, middleZ: [3, 8] }).plan.middle).toEqual({ z: [3, 8], x: [0, 10], y: [-7, 12], round: [0, 10] })
-    expect(Object.keys(exportLimits(DEFAULT_LIMITS).lines)).toEqual(Object.keys(DEFAULT_LINES))
   })
 })

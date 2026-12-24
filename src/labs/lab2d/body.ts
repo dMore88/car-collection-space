@@ -89,7 +89,6 @@ const SEAT: Record<BodyKey, [row: number, cut: number]> = {
 const PLAN_CUT: Record<PlanKey, number> = { front: 1, middle: 6, rear: 12 }
 /** Between which cuts a line follows its anchors. Without ends, the whole line does. */
 const REACH: { row: number; from?: number; to?: number }[] = [{ row: ROOF_EDGE, from: 2, to: 12 }, { row: SHOULDER, from: 0, to: 13 }, { row: TUCK }]
-export const rowOf = (k: BodyKey): Row => ROWS[SEAT[k][0]]
 
 /** Round as drawn, per anchor. */
 export const BODY_ROUND: Record<BodyKey, number> = {

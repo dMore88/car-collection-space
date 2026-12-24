@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { BOX_MAX_M } from '../../core'
-import { DEFAULT_LIMITS, exportLimits, rangeOf } from './appLimits'
+import { rangeOf } from './controls'
 import { BODY_RANGE, CUTS, ROWS, crossedLines, groove, skinOf, type BodyControl, type BodyEdits } from './body'
 import { BODY_KEYS, PLAN_KEYS, isCar, type BodyKey, type Car } from './car'
 import { checkArchetype } from './checkArchetype'
-import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, buildCoupe, coupeChecks, drawCoupe, moveAnchor, paramsFromUnits, settle, type PointEdits } from './coupe'
+import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, POINT_RANGE, buildCoupe, coupeChecks, drawCoupe, moveAnchor, paramsFromUnits, settle, type PointEdits } from './coupe'
 import { placeDetails, tips } from './details'
 import { DEFAULT_TOP, coupeTopView } from './plan'
-import { ANCHOR_LINES, ANCHORS, anchorControls, type AnchorKey } from './points'
+import { ANCHOR_PARTS, anchorControls } from './points'
 import { bodyForLab3D } from './surface'
 
 const build = (e: PointEdits & BodyEdits = {}, u: Partial<typeof COUPE_UNITS> = {}, l = {}, t = {}) =>
@@ -23,17 +23,52 @@ let seed = 5
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const between = ({ min, max }: { min: number; max: number }) => min + rnd() * (max - min)
 
-describe('the 24 anchors', () => {
-  it('have one code each, and every way to move', () => {
-    const all = ANCHOR_LINES.flatMap((l) => l.anchors)
-    expect(all.map((a) => a.code).join(' ')).toBe('1 2 3 4 5 6 7 8 9 10 11 R1 R2 R3 R4 S1 S2 S3 W1 W2 W3 T1 T2 T3')
-    for (const { key } of all) {
-      const c = anchorControls(key)
-      expect(Object.keys(c)).toEqual(/^\d/.test(ANCHORS[key].code) ? ['x', 'y', 'round'] : ['x', 'y', 'z', 'round'])
-      for (const k of Object.values(c)) expect(rangeOf(k).max).toBeGreaterThan(rangeOf(k).min)
+describe('the 34 anchors', () => {
+  const all = ANCHOR_PARTS.flatMap((p) => p.anchors)
+
+  it('are in the panel once each, by part of the car', () => {
+    expect(ANCHOR_PARTS.map((p) => `${p.title}: ${p.anchors.map((a) => a.code).join(' ')}`)).toEqual([
+      'Wheels: D1 D2',
+      'Front: 1 2 3 B1 B2 W1 T1',
+      'Cabin: 4 5 6 B3 B4 R1 R2 R3 R4 D5',
+      'Sides: S1 S2 S3 W2 T2 D3 D4',
+      'Rear: 7 8 9 10 11 B5 W3 T3',
+    ])
+    expect(new Set(all.map((a) => a.key)).size).toBe(34)
+    expect(new Set(all.map((a) => a.name)).size).toBe(34)
+  })
+
+  it('move the ways they should', () => {
+    const ways = Object.fromEntries(all.map((a) => [a.code, Object.keys(anchorControls(a.key)).join(' ')]))
+    expect(ways).toMatchObject({ D1: 'y', D2: 'x y', D3: 'y', D4: 'x', D5: 'x y', B1: 'x', B2: 'y', B3: 'y', B4: 'y', B5: 'x' })
+    for (const [code, way] of Object.entries(ways)) if (!/^[DB]/.test(code)) expect([code, way]).toEqual([code, /^\d/.test(code) ? 'x y round' : 'x y z round'])
+  })
+
+  it('reach every slider there was, but the tail cut and the corners', () => {
+    const sliders = all.flatMap((a) => Object.values(anchorControls(a.key)))
+    for (const k of sliders) expect(rangeOf(k).max).toBeGreaterThan(rangeOf(k).min)
+    const every = [COUPE_RANGE, DEFAULT_LINES, DEFAULT_TOP, POINT_RANGE, BODY_RANGE].flatMap((o) => Object.keys(o))
+    expect(every.filter((k) => !(sliders as string[]).includes(k))).toEqual(['cut', 'corners'])
+    // Both wheels share one size; every other slider has one anchor.
+    expect(sliders.filter((k, i) => sliders.indexOf(k) !== i)).toEqual(['wheelDiameter'])
+  })
+
+  it('anchors 7 and 9 make every tail cut the old slider made', () => {
+    const base = build().car.points
+    for (let cut = 0; cut <= 10; cut++) {
+      const want = build({}, {}, { cut })
+      const moves: PointEdits = {}
+      for (const k of ['deckStart', 'tailCut'] as const)
+        for (const axis of ['x', 'y'] as const) {
+          const cm = (want.car.points[k][axis] - base[k][axis]) * 100
+          const { min, max } = POINT_RANGE[`${k}:${axis}`]
+          expect(cm).toBeGreaterThanOrEqual(min)
+          expect(cm).toBeLessThanOrEqual(max)
+          moves[`${k}:${axis}`] = cm
+        }
+      const got = build(moves).samples
+      want.samples.forEach((p, i) => expect(Math.hypot(p.x - got[i].x, p.y - got[i].y)).toBeLessThan(1e-9))
     }
-    const sliders = (Object.keys(ANCHORS) as AnchorKey[]).flatMap((k) => Object.values(anchorControls(k)))
-    expect(new Set(sliders).size).toBe(sliders.length)
   })
 
   it('leave the default coupe as it was drawn', () => {
@@ -166,11 +201,5 @@ describe('the car format', () => {
     expect(checkArchetype(old).filter((x) => !x.pass)).toEqual([])
     expect(isCar({ ...c, body: { ...body!, tuckRear: undefined } })).toBe(false)
     expect(isCar({ ...c, body: { ...body!, tuckRear: { ...body!.tuckRear, z: 0 } } })).toBe(false)
-  })
-
-  it('hands the limits over', () => {
-    const out = exportLimits({ ...DEFAULT_LIMITS, 'shoulderRear:z': [-2, 4] })
-    expect(out.body.shoulderRear).toEqual({ x: [-20, 20], y: [-6, 5], z: [-2, 4], round: [0, 10] })
-    expect(Object.keys(out.body)).toEqual([...BODY_KEYS])
   })
 })
