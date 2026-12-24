@@ -3,6 +3,7 @@
 //   ARCHETYPE_PRESETS              → ArchetypePreset[] (core shape, real meters)
 //   hardpoints('coupe', params)    → same line, other proportions
 //   coupeViews(params, lines)      → the drawn coupe as outlines and profiles, real meters
+//   coupeTopView(car)              → the same coupe from above: body, cabin, roof and glass lines
 export {
   ARCHETYPE_PRESETS,
   ARCHETYPE_IDS,
@@ -20,6 +21,7 @@ export {
 export { build, toCoreHardpoints, uniqueness, type ArchetypeId, type Check, type Geometry, type Hardpoints, type LabHardpoints, type Params, type Shape } from './model'
 export { DEFAULT_LINES, type CoupeParams, type LineKey, type LinePart, type Lines } from './coupe'
 export { coupeViews, type CoupeViews, type HalfPoint, type ProfilePoint, type SideShape, type Split } from './views'
-export { CAR_LINES, CAR_SIZES, POINT_KEYS, isCar, type Car, type CarLine, type CarPoint, type CarSize, type PointKey } from './car'
+export { CAR_LINES, CAR_SIZES, PLAN_KEYS, POINT_KEYS, isCar, type Car, type CarLine, type CarPoint, type CarSize, type PlanKey, type PlanPoint, type PointKey } from './car'
 export { checkArchetype } from './checkArchetype'
-export { COUPE_UNITS, coupeCar, coupeParams, paramsFromUnits } from './coupe'
+export { COUPE_UNITS, POINT_RANGE, coupeCar, coupeParams, paramsFromUnits, type PointControl, type PointEdits } from './coupe'
+export { DEFAULT_TOP, coupePlan, coupeTopView, type Top, type TopKey, type TopPoint, type TopView } from './plan'

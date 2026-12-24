@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BOX_MAX_M, SCALE, mToScaleCm, mToUnits, unitsToM } from '../../core'
-import { DEFAULT_LIMITS, exportLimits, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
+import { DEFAULT_LIMITS, exportLimits, isPoint, isSize, isTop, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
+import { PLAN_KEYS, POINT_KEYS, type PlanKey, type PointKey } from './car'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
   COUPE_UNITS,
@@ -16,9 +17,12 @@ import {
   type Lines,
   type CoupeCheck,
   type Mark,
+  type PointEdits,
 } from './coupe'
 import { formatUnits } from './format'
 import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from './index'
+import { DEFAULT_TOP, type Top } from './plan'
+import { POINT_NAME, pointControls } from './points'
 
 // 2D Shape Lab: one base drawing per archetype. Sliders stretch it in wheel
 // steps, line controls bend it, and any broken rule turns its part red.
@@ -26,17 +30,26 @@ import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from
 
 type Units = Record<keyof CoupeParams, number>
 
-const SLIDERS: { key: keyof CoupeParams; label: string }[] = [
-  { key: 'wheelbase', label: 'Wheelbase' },
-  { key: 'frontOverhang', label: 'Front overhang' },
-  { key: 'rearOverhang', label: 'Rear overhang' },
-  { key: 'rideHeight', label: 'Ride height' },
-  { key: 'bodyHeight', label: 'Body height' },
-  { key: 'cabinHeight', label: 'Cabin height' },
-  { key: 'width', label: 'Body width' },
-  { key: 'cabinWidth', label: 'Cabin width' },
-  { key: 'wheelDiameter', label: 'Wheel size' },
+// The panel, one group open at a time.
+type GroupId = 'wheels' | 'body' | 'ends' | 'lines' | 'side' | 'top'
+const SIZE_GROUPS: { id: GroupId; title: string; keys: (keyof CoupeParams)[] }[] = [
+  { id: 'wheels', title: 'Wheels', keys: ['wheelDiameter', 'wheelbase', 'rideHeight'] },
+  { id: 'body', title: 'Body and cabin', keys: ['bodyHeight', 'width', 'cabinHeight', 'cabinWidth'] },
+  { id: 'ends', title: 'Front and rear', keys: ['frontOverhang', 'rearOverhang'] },
 ]
+const groupOf = (k: ControlKey): GroupId => (isTop(k) ? 'top' : isPoint(k) ? 'side' : (SIZE_GROUPS.find((s) => (s.keys as string[]).includes(k))?.id ?? 'lines'))
+
+const SIZE_LABEL: Record<keyof CoupeParams, string> = {
+  wheelbase: 'Wheelbase',
+  frontOverhang: 'Front overhang',
+  rearOverhang: 'Rear overhang',
+  rideHeight: 'Ride height',
+  bodyHeight: 'Body height',
+  cabinHeight: 'Cabin height',
+  width: 'Body width',
+  cabinWidth: 'Cabin width',
+  wheelDiameter: 'Wheel size',
+}
 const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'base', label: 'Default car (blue)' },
   { key: 'measures', label: 'Measures' },
@@ -50,6 +63,13 @@ const LINE_CONTROLS: { key: LineKey; label: string; ends: [string, string] }[] =
   { key: 'corners', label: 'Corners', ends: ['sharp', 'rounded'] },
 ]
 
+const ANCHOR_LABEL: Record<PlanKey, string> = { front: 'Front', middle: 'Middle', rear: 'Rear' }
+const ANCHOR_CONTROLS = [
+  { part: 'Z', label: 'In / out', ends: ['narrow', 'wide'] },
+  { part: 'X', label: 'Forward / back', ends: ['forward', 'back'] },
+  { part: 'Round', label: 'Round', ends: ['sharp', 'soft'] },
+] as const
+
 const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
 const UNIQUE = uniqueness(ARCHETYPES.coupe, PRESETS.coupe.shape, PRESETS.coupe.params)
 
@@ -57,14 +77,28 @@ const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d
 const roundDeep = (o: unknown): unknown =>
   typeof o === 'number' ? round(o) : Array.isArray(o) ? o.map(roundDeep) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, roundDeep(v)])) : o
 
-// Corners never affect a rule, so checks skip the rounding work.
-const checksFor = (units: Units, lines: Lines) => coupeChecks(buildCoupe(paramsFromUnits(units), { ...lines, corners: DEFAULT_LINES.corners }), BOX_MAX_M)
+function Group({ title, hint, open, onToggle, children }: { title: string; hint: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <section className="border-t border-neutral-200">
+      <h2>
+        <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 py-2.5 text-left text-xs hover:bg-neutral-50">
+          <span aria-hidden="true" className={`text-neutral-500 transition-transform ${open ? 'rotate-90' : ''}`}>
+            ›
+          </span>
+          <span className="font-semibold text-neutral-900">{title}</span>
+          <span className="ml-auto text-neutral-500">{hint}</span>
+        </button>
+      </h2>
+      {open && <div className="space-y-3 pb-4">{children}</div>}
+    </section>
+  )
+}
 
 interface StepperProps {
   id: ControlKey
   label: string
   /** Names for the two ends of the slider. */
-  ends?: [string, string]
+  ends?: readonly [string, string]
   value: number
   format: (v: number) => string
   /** The rules at a given value of this control. */
@@ -74,6 +108,8 @@ interface StepperProps {
   onChange: (v: number) => void
   onLimit: (l: Limit) => void
   onActive: () => void
+  /** The control in use, marked in blue. */
+  isActive: boolean
 }
 
 // Two native sliders share one row: only their handles catch the pointer.
@@ -82,7 +118,7 @@ const LIMIT_HANDLE =
   '[&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-2.5 [&::-webkit-slider-thumb]:cursor-ew-resize [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-sm [&::-webkit-slider-thumb]:bg-blue-600 ' +
   '[&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-2.5 [&::-moz-range-thumb]:cursor-ew-resize [&::-moz-range-thumb]:rounded-sm [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-blue-600'
 
-function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, onLimit, onActive }: StepperProps) {
+function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, onLimit, onActive, isActive }: StepperProps) {
   const { min, max, step } = rangeOf(id)
   const snap = (v: number) => round(Math.min(max, Math.max(min, v)), 2)
   // Which steps break a rule. Rules this control can't fix (broken at every step)
@@ -99,7 +135,7 @@ function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, on
   }
 
   return (
-    <div onPointerDownCapture={onActive} onFocusCapture={onActive}>
+    <div onPointerDownCapture={onActive} onFocusCapture={onActive} className={`-mx-2 rounded px-2 py-1 ${isActive ? 'bg-blue-50' : ''}`}>
       <div className="flex items-baseline justify-between text-xs">
         <label htmlFor={id} className="font-medium text-neutral-800">
           {label}
@@ -155,11 +191,20 @@ function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, on
   )
 }
 
+const POINT_LABELS = ['Left / right', 'Up / down', 'Round'] as const
+const signedCm = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} cm`
+
 const heading = 'text-xs font-semibold text-neutral-900'
 
 export function Lab2DPage() {
   const [units, setUnits] = useState<Units>(COUPE_UNITS)
   const [lines, setLines] = useState<Lines>(DEFAULT_LINES)
+  const [top, setTop] = useState<Top>(DEFAULT_TOP)
+  const [edits, setEdits] = useState<PointEdits>({})
+  const [point, setPoint] = useState<PointKey>('frontChin')
+  const [anchor, setAnchor] = useState<PlanKey>('front')
+  const [open, setOpen] = useState<GroupId | null>('wheels')
+  const [picked, setPicked] = useState<{ key: ControlKey } | null>(null)
   const [show, setShow] = useState<Layers>({ base: true, measures: true, hardpoints: true, grid: true })
   const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -167,8 +212,49 @@ export function Lab2DPage() {
   const [active, setActive] = useState<ControlKey>('wheelbase')
   useEffect(() => saveLimits(limits), [limits])
 
-  const shared = (key: ControlKey) => ({
+  // A point clicked on the drawing: open its group, then move to its slider.
+  const pick = (key: ControlKey, at?: PointKey) => {
+    setActive(key)
+    setOpen(at ? 'side' : groupOf(key))
+    if (at) setPoint(at)
+    if (isTop(key)) setAnchor(PLAN_KEYS.find((k) => key.startsWith(k))!)
+    setPicked({ key })
+  }
+  useEffect(() => {
+    const slider = picked && document.getElementById(picked.key)
+    slider?.focus({ preventScroll: true })
+    slider?.parentElement?.scrollIntoView({ block: 'nearest' })
+  }, [picked])
+  const group = (id: GroupId) => ({ open: open === id, onToggle: () => setOpen((o) => (o === id ? null : id)) })
+
+  const valueOf = (k: ControlKey): number => (isSize(k) ? units[k] : isTop(k) ? top[k] : isPoint(k) ? (edits[k] ?? (k.endsWith(':round') ? lines.corners : 0)) : lines[k])
+  /** The car with one control at another value. */
+  const carAt = (k: ControlKey, v: number, l: Lines = lines, e: PointEdits = edits) =>
+    buildCoupe(
+      paramsFromUnits(isSize(k) ? (k === 'wheelDiameter' ? settle({ ...units, [k]: v }) : { ...units, [k]: v }) : units),
+      isSize(k) || isTop(k) || isPoint(k) ? l : { ...l, [k]: v },
+      isTop(k) ? { ...top, [k]: v } : top,
+      isPoint(k) ? { ...e, [k]: v } : e,
+    )
+  // Rounding never affects a rule, so the checks skip that work.
+  const sharp = Object.fromEntries(Object.entries(edits).filter(([k]) => !k.endsWith(':round'))) as PointEdits
+  const checksAt = (k: ControlKey) => (v: number) => {
+    const rounding = k === 'corners' || k.endsWith(':round')
+    return coupeChecks(rounding ? carAt('nose', lines.nose, { ...lines, corners: DEFAULT_LINES.corners }, sharp) : carAt(k, v, { ...lines, corners: DEFAULT_LINES.corners }, sharp), BOX_MAX_M)
+  }
+  const change = (k: ControlKey) => (v: number) => {
+    if (isSize(k)) setUnits((u) => settle({ ...u, [k]: v }))
+    else if (isTop(k)) setTop((t) => ({ ...t, [k]: v }))
+    else if (isPoint(k)) setEdits((e) => ({ ...e, [k]: v }))
+    else setLines((l) => ({ ...l, [k]: v }))
+  }
+
+  const control = (key: ControlKey) => ({
     id: key,
+    value: valueOf(key),
+    format: isSize(key) ? formatUnits : isPoint(key) && !key.endsWith(':round') ? signedCm : String,
+    checksAt: checksAt(key),
+    onChange: change(key),
     limit: limits[key],
     onLimit: ([lo, hi]: Limit) => {
       // An overhang limit can't go below what the wheel needs either.
@@ -176,9 +262,10 @@ export function Lab2DPage() {
       setLimits((all) => ({ ...all, [key]: [fit(lo), fit(hi)] }))
     },
     onActive: () => setActive(key),
+    isActive: active === key,
   })
 
-  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines), [units, lines])
+  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top, edits), [units, lines, top, edits])
   const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
   const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
   const failed = checks.filter((c) => !c.pass).length
@@ -204,7 +291,7 @@ export function Lab2DPage() {
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[300px_1fr] text-sm">
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-r border-neutral-200 bg-white p-4">
+      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-neutral-200 bg-white p-4">
         <div className="flex gap-1">
           {ARCHETYPE_IDS.map((a) => (
             <button
@@ -219,8 +306,8 @@ export function Lab2DPage() {
           ))}
         </div>
 
-        <section className="space-y-1.5 text-xs">
-          <h2 className={heading}>Show</h2>
+        <section className="grid grid-cols-2 gap-1.5 text-xs">
+          <h2 className={`${heading} col-span-2`}>Show</h2>
           {LAYERS.map(({ key, label }) => (
             <label key={key} className="flex items-center gap-2">
               <input type="checkbox" className="accent-neutral-900" checked={show[key]} onChange={(e) => setShow((s) => ({ ...s, [key]: e.target.checked }))} /> {label}
@@ -228,46 +315,84 @@ export function Lab2DPage() {
           ))}
         </section>
 
-        <section className="space-y-3">
-          <h2 className={heading}>
-            Proportions <span className="font-normal text-neutral-500">in wheels. Red breaks a rule, blue is the app's min and max</span>
-          </h2>
-          {SLIDERS.map((s) => (
-            <Stepper
-              key={s.key}
-              {...shared(s.key)}
-              label={s.label}
-              value={units[s.key]}
-              format={formatUnits}
-              checksAt={(v) => checksFor(s.key === 'wheelDiameter' ? settle({ ...units, [s.key]: v }) : { ...units, [s.key]: v }, lines)}
-              onChange={(v) => setUnits((u) => settle({ ...u, [s.key]: v }))}
-            />
-          ))}
-        </section>
+        <p className="text-xs text-neutral-500">Click a point on the drawing to get its slider. Red breaks a rule, blue is the app's min and max.</p>
 
-        <section className="space-y-3">
-          <h2 className={heading}>
-            Lines <span className="font-normal text-neutral-500">0 to {LINE_MAX}</span>
-          </h2>
-          {LINE_CONTROLS.map(({ key, label, ends }) => (
-            <Stepper
-              key={key}
-              {...shared(key)}
-              label={label}
-              value={lines[key]}
-              format={String}
-              checksAt={(v) => checksFor(units, { ...lines, [key]: v })}
-              ends={ends}
-              onChange={(v) => setLines((l) => ({ ...l, [key]: v }))}
-            />
+        <div className="border-b border-neutral-200">
+          {SIZE_GROUPS.map(({ id, title, keys }) => (
+            <Group key={id} title={title} hint="in wheels" {...group(id)}>
+              {keys.map((key) => (
+                <Stepper key={key} {...control(key)} label={SIZE_LABEL[key]} />
+              ))}
+            </Group>
           ))}
-        </section>
+
+          <Group title="Lines" hint={`0 to ${LINE_MAX}`} {...group('lines')}>
+            {LINE_CONTROLS.map(({ key, label, ends }) => (
+              <Stepper key={key} {...control(key)} label={label} ends={ends} />
+            ))}
+          </Group>
+
+          <Group title="Side view points" hint="eleven points" {...group('side')}>
+            <select
+              aria-label="Point"
+              value={point}
+              onChange={(e) => {
+                const k = e.target.value as PointKey
+                setPoint(k)
+                setActive(pointControls(k)[0])
+              }}
+              className="w-full rounded border border-neutral-300 bg-white px-2 py-1.5 text-xs font-medium"
+            >
+              {POINT_KEYS.map((k) => (
+                <option key={k} value={k}>
+                  {POINT_NAME[k]}
+                </option>
+              ))}
+            </select>
+            {pointControls(point).map((key, i) => (
+              <Stepper key={key} {...control(key)} label={isSize(key) ? `${POINT_LABELS[i]}: ${SIZE_LABEL[key].toLowerCase()}` : POINT_LABELS[i]} ends={i === 2 ? ['sharp', 'soft'] : undefined} />
+            ))}
+            <button
+              type="button"
+              disabled={!Object.keys(edits).some((k) => k.startsWith(`${point}:`))}
+              onClick={() => setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`${point}:`))) as PointEdits)}
+              className="w-full rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40"
+            >
+              Reset this point
+            </button>
+          </Group>
+
+          <Group title="Top view points" hint="three anchors" {...group('top')}>
+          <div className="flex gap-1">
+            {PLAN_KEYS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={k === anchor}
+                onClick={() => {
+                  setAnchor(k)
+                  setActive(`${k}Z`)
+                }}
+                className={`flex-1 rounded px-2 py-1 text-xs font-medium ${k === anchor ? 'bg-blue-600 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}`}
+              >
+                {ANCHOR_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          {ANCHOR_CONTROLS.map(({ part, label, ends }) => {
+            const key = `${anchor}${part}` as const
+            return <Stepper key={key} {...control(key)} label={label} ends={ends} />
+          })}
+          </Group>
+        </div>
 
         <button
           type="button"
           onClick={() => {
             setUnits(COUPE_UNITS)
             setLines(DEFAULT_LINES)
+            setTop(DEFAULT_TOP)
+            setEdits({})
           }}
           className="rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50"
         >
@@ -279,7 +404,9 @@ export function Lab2DPage() {
       </aside>
 
       <section className="min-h-0 overflow-y-auto bg-white">
-        <CoupeDrawing g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} />
+        <CoupeDrawing
+          g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} preview={carAt} onPick={pick}
+        />
 
         <div className="border-t border-neutral-200 p-4">
           <h2 className={`${heading} mb-3`} aria-live="polite">
