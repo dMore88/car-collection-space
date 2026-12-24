@@ -1,272 +1,368 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { BOX_MAX_M, SCALE, UNIT_M, mToScaleCm, mToUnits, unitsToM } from '../../core'
+import { DEFAULT_LIMITS, exportLimits, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
+import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
-  ARCHETYPE_IDS,
-  ARCHETYPES,
-  EXPLORE_UNITS,
-  LAB_LIMITS_UNITS,
-  PRESETS,
-  build,
-  geometry,
-  holdBand,
-  labRanges,
-  runChecks,
-  sweep,
-  toCoreHardpoints,
-  uniqueness,
-  type ArchetypeId,
-  type Params,
-} from './index'
-import { BOX_CM, SCALE, UNIT_M, WHEEL_PRESETS_M, mToScaleCm, mToUnits, unitsToM } from '../../core'
-import { ProfileView, type RefMode } from './ProfileView'
+  COUPE_UNITS,
+  DEFAULT_LINES,
+  LINE_MAX,
+  LINE_PARTS,
+  buildCoupe,
+  coupeChecks,
+  paramsFromUnits,
+  settle,
+  type CoupeParams,
+  type LineKey,
+  type Lines,
+  type CoupeCheck,
+  type Mark,
+} from './coupe'
+import { formatUnits } from './format'
+import { ARCHETYPE_IDS, ARCHETYPES, PRESETS, labRanges, sweep, toCoreHardpoints, uniqueness } from './index'
 
-// 2D Shape Lab: each archetype's signature line on the wheel grid, with free
-// sliders, live checks, a full sweep, and the preset export for the 3D Lab.
+// 2D Shape Lab: one base drawing per archetype. Sliders stretch it in wheel
+// steps, line controls bend it, and any broken rule turns its part red.
+// Coupe only for now: Muscle and SUV still need their own base drawing.
 
-const SLIDERS: { key: keyof Params; label: string }[] = [
+type Units = Record<keyof CoupeParams, number>
+
+const SLIDERS: { key: keyof CoupeParams; label: string }[] = [
   { key: 'wheelbase', label: 'Wheelbase' },
   { key: 'frontOverhang', label: 'Front overhang' },
   { key: 'rearOverhang', label: 'Rear overhang' },
   { key: 'rideHeight', label: 'Ride height' },
-  { key: 'bodyHeight', label: 'Body height (sill → beltline)' },
-  { key: 'cabinHeight', label: 'Cabin height (beltline → roof)' },
-  { key: 'width', label: 'Width' },
-  { key: 'wheelDiameter', label: 'Wheel (whole, rim + tire)' },
+  { key: 'bodyHeight', label: 'Body height' },
+  { key: 'cabinHeight', label: 'Cabin height' },
+  { key: 'width', label: 'Body width' },
+  { key: 'cabinWidth', label: 'Cabin width' },
+  { key: 'wheelDiameter', label: 'Wheel size' },
+]
+const LAYERS: { key: keyof Layers; label: string }[] = [
+  { key: 'base', label: 'Default car (blue)' },
+  { key: 'measures', label: 'Measures' },
+  { key: 'hardpoints', label: 'Hardpoints' },
+  { key: 'grid', label: 'Wheel grid' },
+]
+const KIND_LABEL = { signature: 'Is it still a coupe?', wheel: 'Do the wheels fit?', fit: 'Does it fit the display box?' } as const
+const LINE_CONTROLS: { key: LineKey; label: string; ends: [string, string] }[] = [
+  ...LINE_PARTS.map((p) => ({ ...p, ends: ['straight', 'curved'] as [string, string] })),
+  { key: 'cut', label: 'Tail cut', ends: ['none', 'deep'] },
+  { key: 'corners', label: 'Corners', ends: ['sharp', 'rounded'] },
 ]
 
-// Rim presets from core, plus a large off-road wheel to test (named by whole-wheel size).
-const WHEEL_BUTTONS: [string, number][] = [
-  ...Object.entries(WHEEL_PRESETS_M).map(([inch, m]): [string, number] => [`${inch}"`, m]),
-  ['33" off-road', 0.84],
-]
+const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
+const UNIQUE = uniqueness(ARCHETYPES.coupe, PRESETS.coupe.shape, PRESETS.coupe.params)
 
-const fmt = (m: number) => `${mToUnits(m).toFixed(2)} u · ${m.toFixed(2)} m · ${mToScaleCm(m).toFixed(2)} cm`
-const round = (n: number, d = 4) => Math.round(n * 10 ** d) / 10 ** d
+const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d
 const roundDeep = (o: unknown): unknown =>
   typeof o === 'number' ? round(o) : Array.isArray(o) ? o.map(roundDeep) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, roundDeep(v)])) : o
 
-function Slider({ id, k, label, params, onChange }: { id: ArchetypeId; k: keyof Params; label: string; params: Params; onChange: (v: number) => void }) {
-  const [lo, hi] = EXPLORE_UNITS[k].map(unitsToM)
-  const [limLo, limHi] = LAB_LIMITS_UNITS[id][k].map(unitsToM)
-  const band = useMemo(() => (k === 'width' ? null : holdBand(id, params, k, lo, hi)), [id, params, k, lo, hi])
-  const pos = (m: number) => `${((m - lo) / (hi - lo)) * 100}%`
+// Corners never affect a rule, so checks skip the rounding work.
+const checksFor = (units: Units, lines: Lines) => coupeChecks(buildCoupe(paramsFromUnits(units), { ...lines, corners: DEFAULT_LINES.corners }), BOX_MAX_M)
+
+interface StepperProps {
+  id: ControlKey
+  label: string
+  /** Names for the two ends of the slider. */
+  ends?: [string, string]
+  value: number
+  format: (v: number) => string
+  /** The rules at a given value of this control. */
+  checksAt: (v: number) => CoupeCheck[]
+  /** The app's min and max. They never change the car, only the blue marks. */
+  limit: Limit
+  onChange: (v: number) => void
+  onLimit: (l: Limit) => void
+  onActive: () => void
+}
+
+// Two native sliders share one row: only their handles catch the pointer.
+const LIMIT_HANDLE =
+  'pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent ' +
+  '[&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-2.5 [&::-webkit-slider-thumb]:cursor-ew-resize [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-sm [&::-webkit-slider-thumb]:bg-blue-600 ' +
+  '[&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-2.5 [&::-moz-range-thumb]:cursor-ew-resize [&::-moz-range-thumb]:rounded-sm [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-blue-600'
+
+function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, onLimit, onActive }: StepperProps) {
+  const { min, max, step } = rangeOf(id)
+  const snap = (v: number) => round(Math.min(max, Math.max(min, v)), 2)
+  // Which steps break a rule. Rules this control can't fix (broken at every step)
+  // are left out, so red always points at the control to move.
+  const steps = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => checksAt(round(min + i * step, 2)))
+  const fixable = steps[0].map((_, r) => steps.some((s) => s[r].pass))
+  const band = steps.map((s) => s.every((c, r) => c.pass || !fixable[r]))
+  const pos = (v: number) => `${((v - min) / (max - min)) * 100}%`
+  const button = 'h-7 w-7 shrink-0 rounded border border-neutral-300 text-base leading-none hover:bg-neutral-100 disabled:opacity-30'
+
+  const moveLimit = (end: 0 | 1, raw: number) => {
+    const v = end === 0 ? Math.min(snap(raw), limit[1]) : Math.max(snap(raw), limit[0])
+    onLimit(end === 0 ? [v, limit[1]] : [limit[0], v])
+  }
+
   return (
-    <label className="block">
-      <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-medium text-neutral-800">{label}</span>
-        <span className="tabular-nums text-neutral-500">{fmt(params[k])}</span>
+    <div onPointerDownCapture={onActive} onFocusCapture={onActive}>
+      <div className="flex items-baseline justify-between text-xs">
+        <label htmlFor={id} className="font-medium text-neutral-800">
+          {label}
+          {ends && <span className="font-normal text-neutral-500"> {ends[0]} to {ends[1]}</span>}
+        </label>
+        <output htmlFor={id} className="font-semibold tabular-nums">
+          {format(value)}
+        </output>
       </div>
-      <input type="range" className="w-full accent-neutral-900" min={lo} max={hi} step={(hi - lo) / 400} value={params[k]} onChange={(e) => onChange(Number(e.target.value))} />
-      <div className="relative h-1.5 overflow-hidden rounded-sm" title="Green: the signature line holds here (other sliders as they are). Brackets: lab limits.">
-        <div className="flex h-full">
-          {band ? band.map((ok, i) => <div key={i} className={`h-full flex-1 ${ok ? 'bg-emerald-400' : 'bg-rose-400'}`} />) : <div className="h-full flex-1 bg-neutral-200" />}
+      <div className="mt-1 flex items-start gap-2">
+        <button type="button" className={button} aria-label={`${label}: less`} disabled={value <= min} onClick={() => onChange(snap(value - step))}>
+          −
+        </button>
+        <div className="min-w-0 flex-1">
+          <input id={id} type="range" className="block w-full accent-neutral-900" min={min} max={max} step={step} value={value} onChange={(e) => onChange(snap(Number(e.target.value)))} />
+          {/* One mark per step, centered under the thumb's travel */}
+          <div className="mx-[7px] mt-0.5 flex justify-between" aria-hidden="true">
+            {band.map((ok, i) => (
+              <span key={i} className={`h-1.5 w-0.5 ${ok ? 'bg-neutral-300' : 'bg-red-500'}`} />
+            ))}
+          </div>
+          <div className="relative mx-0.5 mt-1 h-4">
+            <div className="absolute inset-x-[5px] top-1/2 h-0.5 -translate-y-1/2 bg-blue-100" />
+            <div className="absolute inset-x-[5px] top-1/2 h-0.5 -translate-y-1/2">
+              <div className="absolute inset-y-0 bg-blue-600" style={{ left: pos(limit[0]), right: `calc(100% - ${pos(limit[1])})` }} />
+            </div>
+            {([0, 1] as const).map((end) => (
+              <input
+                key={end}
+                type="range"
+                aria-label={`${label}: app ${end === 0 ? 'minimum' : 'maximum'}`}
+                className={LIMIT_HANDLE}
+                // When both handles meet at the far right, the minimum must stay reachable.
+                style={{ zIndex: end === 0 && limit[0] > (min + max) / 2 ? 2 : 1 }}
+                min={min}
+                max={max}
+                step={step}
+                value={limit[end]}
+                onChange={(e) => moveLimit(end, Number(e.target.value))}
+              />
+            ))}
+          </div>
+          <div className="flex justify-between text-[11px] leading-4 tabular-nums text-blue-700">
+            <span>min {format(limit[0])}</span>
+            <span>max {format(limit[1])}</span>
+          </div>
         </div>
-        <div className="absolute inset-y-0 border-x-2 border-neutral-900" style={{ left: pos(limLo), width: `calc(${pos(limHi)} - ${pos(limLo)})` }} />
+        <button type="button" className={button} aria-label={`${label}: more`} disabled={value >= max} onClick={() => onChange(snap(value + step))}>
+          +
+        </button>
       </div>
-    </label>
+    </div>
   )
 }
 
-const KIND_LABEL = { signature: 'Signature line', wheel: 'Wheel vs body (limits)', fit: 'Box (limits)' } as const
+const heading = 'text-xs font-semibold text-neutral-900'
 
 export function Lab2DPage() {
-  const [id, setId] = useState<ArchetypeId>('coupe')
-  const [all, setAll] = useState<Record<ArchetypeId, Params>>(() => ({
-    coupe: { ...PRESETS.coupe.params },
-    muscle: { ...PRESETS.muscle.params },
-    suv: { ...PRESETS.suv.params },
-  }))
-  const [showGrid, setShowGrid] = useState(true)
-  const [showHardpoints, setShowHardpoints] = useState(true)
-  const [showAverage, setShowAverage] = useState(false)
-  const [refMode, setRefMode] = useState<RefMode>('off')
-  const [sweepResult, setSweepResult] = useState<{ id: ArchetypeId; r: ReturnType<typeof sweep> } | null>(null)
+  const [units, setUnits] = useState<Units>(COUPE_UNITS)
+  const [lines, setLines] = useState<Lines>(DEFAULT_LINES)
+  const [show, setShow] = useState<Layers>({ base: true, measures: true, hardpoints: true, grid: true })
+  const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
+  const [limits, setLimits] = useState<AppLimits>(loadLimits)
+  const [active, setActive] = useState<ControlKey>('wheelbase')
+  useEffect(() => saveLimits(limits), [limits])
 
-  const params = all[id]
-  const deferred = useDeferredValue(params)
-  const def = ARCHETYPES[id]
-  const g = useMemo(() => geometry(id, params), [id, params])
-  const avg = useMemo(() => (showAverage ? build(def, PRESETS[id].average.shape, params) : null), [showAverage, def, id, params])
-  const checks = useMemo(() => runChecks(id, g), [id, g])
-  const unique = useMemo(() => uniqueness(def, PRESETS[id].shape, PRESETS[id].params), [def, id])
+  const shared = (key: ControlKey) => ({
+    id: key,
+    limit: limits[key],
+    onLimit: ([lo, hi]: Limit) => {
+      // An overhang limit can't go below what the wheel needs either.
+      const fit = (v: number) => (key === 'frontOverhang' || key === 'rearOverhang' ? settle({ ...units, [key]: v })[key] : v)
+      setLimits((all) => ({ ...all, [key]: [fit(lo), fit(hi)] }))
+    },
+    onActive: () => setActive(key),
+  })
 
-  const set = (k: keyof Params, v: number) => setAll((a) => ({ ...a, [id]: { ...a[id], [k]: v } }))
-  const reset = () => setAll((a) => ({ ...a, [id]: { ...PRESETS[id].params } }))
+  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines), [units, lines])
+  const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
+  const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
+  const failed = checks.filter((c) => !c.pass).length
+  const h = g.hardpoints
 
-  const exportJson = useMemo(
+  const json = useMemo(
     () =>
       JSON.stringify(
         roundDeep({
-          archetype: id,
-          signature: def.signature,
+          archetype: 'coupe',
+          signature: ARCHETYPES.coupe.signature,
           units: { meters: true, wheelUnitM: UNIT_M, scale: `1:${SCALE}` },
-          params: g.params,
-          preset: { id, hardpoints: toCoreHardpoints(g.hardpoints), width: g.params.width },
-          labLimitsM: Object.fromEntries(Object.entries(LAB_LIMITS_UNITS[id]).map(([k, [a, b]]) => [k, [unitsToM(a), unitsToM(b)]])),
+          wheels: units,
+          lines,
+          preset: { id: 'coupe', hardpoints: toCoreHardpoints(h), width: h.width },
+          cabinWidthM: g.params.cabinWidth,
+          appLimits: exportLimits(limits),
         }),
         null,
         2,
       ),
-    [id, def, g],
+    [g, h, limits, lines, units],
   )
-
-  const runSweep = () => setSweepResult({ id, r: sweep(id, PRESETS[id].params, labRanges(id, unitsToM)) })
-  const sw = sweepResult?.id === id ? sweepResult.r : null
-
-  const h = g.hardpoints
-  const dims: [string, number][] = [
+  const sw = swept?.lines === lines ? swept.r : null
+  const sizes: [string, number][] = [
     ['Length', h.length],
     ['Height', h.height],
+    ['Body width', h.width],
+    ['Cabin width', g.params.cabinWidth],
     ['Wheelbase', h.wheelbase],
-    ['Width', h.width],
   ]
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[320px_1fr] text-sm">
-      {/* Controls */}
-      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-neutral-200 bg-white p-4">
+    <div className="grid h-full min-h-0 grid-cols-[300px_1fr] text-sm">
+      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-r border-neutral-200 bg-white p-4">
         <div className="flex gap-1">
           {ARCHETYPE_IDS.map((a) => (
-            <button key={a} type="button" onClick={() => setId(a)} className={`flex-1 rounded px-2 py-1.5 font-medium ${a === id ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}`}>
+            <button
+              key={a}
+              type="button"
+              disabled={a !== 'coupe'}
+              title={a === 'coupe' ? undefined : 'Needs its own base drawing first'}
+              className={`flex-1 rounded px-2 py-1.5 font-medium ${a === 'coupe' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-400'}`}
+            >
               {ARCHETYPES[a].name}
             </button>
           ))}
         </div>
-        <p className="text-xs text-neutral-600">
-          <span className="font-semibold text-neutral-900">Signature:</span> {def.signature}
-        </p>
 
-        <div className="space-y-3">
-          {SLIDERS.map((s) => (
-            <Slider key={s.key} id={id} k={s.key} label={s.label} params={deferred} onChange={(v) => set(s.key, v)} />
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {WHEEL_BUTTONS.map(([name, m]) => (
-            <button key={name} type="button" onClick={() => set('wheelDiameter', m)} className="rounded bg-neutral-100 px-2 py-1 text-xs hover:bg-neutral-200">
-              {name}
-            </button>
-          ))}
-        </div>
-        <p className="text-[11px] leading-snug text-neutral-500">
-          u = wheel unit (whole 15" wheel, {UNIT_M} m). Bars: green = line holds, red = breaks, with the other sliders as set. Brackets = lab limits.
-        </p>
-        <button type="button" onClick={reset} className="rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50">
-          Reset to {def.name} preset
-        </button>
-
-        <div className="space-y-1.5 border-t border-neutral-200 pt-3 text-xs">
-          {(
-            [
-              ['Wheel grid', showGrid, setShowGrid],
-              ['Hardpoints', showHardpoints, setShowHardpoints],
-              ['Raw average (before stylizing)', showAverage, setShowAverage],
-            ] as const
-          ).map(([label, v, fn]) => (
-            <label key={label} className="flex items-center gap-2">
-              <input type="checkbox" checked={v} onChange={(e) => fn(e.target.checked)} /> {label}
+        <section className="space-y-1.5 text-xs">
+          <h2 className={heading}>Show</h2>
+          {LAYERS.map(({ key, label }) => (
+            <label key={key} className="flex items-center gap-2">
+              <input type="checkbox" className="accent-neutral-900" checked={show[key]} onChange={(e) => setShow((s) => ({ ...s, [key]: e.target.checked }))} /> {label}
             </label>
           ))}
-          <label className="flex items-center gap-2">
-            References
-            <select value={refMode} onChange={(e) => setRefMode(e.target.value as RefMode)} className="rounded border border-neutral-300 px-1 py-0.5">
-              <option value="off">off</option>
-              <option value="raw">real size</option>
-              <option value="normalized">on this line's proportions</option>
-            </select>
-          </label>
-        </div>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className={heading}>
+            Proportions <span className="font-normal text-neutral-500">in wheels. Red breaks a rule, blue is the app's min and max</span>
+          </h2>
+          {SLIDERS.map((s) => (
+            <Stepper
+              key={s.key}
+              {...shared(s.key)}
+              label={s.label}
+              value={units[s.key]}
+              format={formatUnits}
+              checksAt={(v) => checksFor(s.key === 'wheelDiameter' ? settle({ ...units, [s.key]: v }) : { ...units, [s.key]: v }, lines)}
+              onChange={(v) => setUnits((u) => settle({ ...u, [s.key]: v }))}
+            />
+          ))}
+        </section>
+
+        <section className="space-y-3">
+          <h2 className={heading}>
+            Lines <span className="font-normal text-neutral-500">0 to {LINE_MAX}</span>
+          </h2>
+          {LINE_CONTROLS.map(({ key, label, ends }) => (
+            <Stepper
+              key={key}
+              {...shared(key)}
+              label={label}
+              value={lines[key]}
+              format={String}
+              checksAt={(v) => checksFor(units, { ...lines, [key]: v })}
+              ends={ends}
+              onChange={(v) => setLines((l) => ({ ...l, [key]: v }))}
+            />
+          ))}
+        </section>
+
+        <button
+          type="button"
+          onClick={() => {
+            setUnits(COUPE_UNITS)
+            setLines(DEFAULT_LINES)
+          }}
+          className="rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50"
+        >
+          Back to the default car
+        </button>
+        <button type="button" onClick={() => setLimits(DEFAULT_LIMITS)} className="-mt-3 rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50">
+          Reset app limits
+        </button>
       </aside>
 
-      {/* Canvas + panels */}
-      <section className="flex min-h-0 flex-col overflow-y-auto">
-        <div className="min-h-[320px] flex-1 bg-neutral-50 p-2">
-          <ProfileView id={id} g={g} showGrid={showGrid} showHardpoints={showHardpoints} showAverage={avg} refMode={refMode} />
-        </div>
+      <section className="min-h-0 overflow-y-auto bg-white">
+        <CoupeDrawing g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} />
 
-        <div className="grid grid-cols-1 gap-4 border-t border-neutral-200 bg-white p-4 xl:grid-cols-4">
-          <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Size</h3>
-            <table className="w-full text-xs tabular-nums">
-              <tbody>
-                {dims.map(([label, m]) => (
-                  <tr key={label} className="border-b border-neutral-100">
-                    <td className="py-1 text-neutral-600">{label}</td>
-                    <td className="py-1 text-right">{fmt(m)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-2 text-xs text-neutral-500">
-              At 1:{SCALE}: {mToScaleCm(h.length).toFixed(1)} × {mToScaleCm(h.width).toFixed(1)} cm, box {BOX_CM.length} × {BOX_CM.width} cm.
-            </p>
-          </div>
-
-          <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Checks</h3>
+        <div className="border-t border-neutral-200 p-4">
+          <h2 className={`${heading} mb-3`} aria-live="polite">
+            Checks: {failed === 0 ? 'all rules pass' : <span className="text-red-600">{failed} {failed === 1 ? 'rule is' : 'rules are'} broken</span>}
+          </h2>
+          <div className="grid gap-x-8 gap-y-4 lg:grid-cols-3">
             {(['signature', 'wheel', 'fit'] as const).map((kind) => (
-              <div key={kind} className="mb-2">
-                <div className="text-[11px] font-medium text-neutral-500">{KIND_LABEL[kind]}</div>
-                <ul className="space-y-0.5 text-xs">
+              <div key={kind}>
+                <h3 className="mb-2 text-xs font-medium text-neutral-500">{KIND_LABEL[kind]}</h3>
+                <ul className="space-y-2.5 text-xs">
                   {checks
                     .filter((c) => c.kind === kind)
                     .map((c) => (
-                      <li key={c.label} className="flex justify-between gap-2">
-                        <span className={c.pass ? 'text-neutral-700' : 'font-medium text-rose-600'}>
-                          {c.pass ? '✓' : '✗'} {c.label}
-                        </span>
-                        <span className="tabular-nums text-neutral-500">{c.value}</span>
+                      <li key={c.label}>
+                        <div className={`flex justify-between gap-2 font-medium ${c.pass ? 'text-neutral-900' : 'text-red-600'}`}>
+                          <span>
+                            {c.pass ? '✓' : '✗'} {c.label}
+                          </span>
+                          <span className="shrink-0 tabular-nums">{c.value}</span>
+                        </div>
+                        <p className="text-neutral-500">{c.why}</p>
                       </li>
                     ))}
                 </ul>
               </div>
             ))}
           </div>
+        </div>
 
+        <div className="grid gap-x-8 gap-y-4 border-t border-neutral-200 p-4 text-xs lg:grid-cols-3">
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Sweep · lab limits</h3>
-            <button type="button" onClick={runSweep} className="rounded bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-700">
+            <h2 className={`${heading} mb-2`}>Size</h2>
+            <table className="w-full tabular-nums">
+              <tbody>
+                {sizes.map(([label, m]) => (
+                  <tr key={label} className="border-b border-neutral-100">
+                    <th scope="row" className="py-1 text-left font-normal text-neutral-600">{label}</th>
+                    <td className="py-1 text-right font-medium">{formatUnits(mToUnits(m))} wheels</td>
+                    <td className="py-1 text-right text-neutral-500">{m.toFixed(2)} m</td>
+                    <td className="py-1 text-right text-neutral-500">{mToScaleCm(m).toFixed(1)} cm at 1:{SCALE}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <h2 className={`${heading} mb-2`}>Test the limits</h2>
+            <button type="button" onClick={() => setSwept({ lines, r: sweep('coupe', PRESETS.coupe.params, labRanges('coupe', unitsToM), 3, lines) })} className="rounded bg-neutral-900 px-3 py-1.5 font-medium text-white hover:bg-neutral-700">
               Test every combination
             </button>
             {sw && (
-              <div className="mt-2 space-y-1 text-xs tabular-nums">
-                <div className={sw.signatureHolds === sw.total ? 'font-medium text-emerald-700' : 'font-medium text-rose-600'}>
-                  Line holds: {sw.signatureHolds} / {sw.total}
-                </div>
-                <div className="text-neutral-600">Wheel fits body: {sw.wheelFits} / {sw.total}</div>
-                <div className="text-neutral-600">Fits the box: {sw.fits} / {sw.total}</div>
-                <ul className="mt-1 text-neutral-500">
-                  {sw.tally
-                    .filter((t) => t.fail)
-                    .map((t) => (
-                      <li key={t.label}>
-                        {t.fail}× {t.label}
-                      </li>
-                    ))}
-                </ul>
-              </div>
+              <p className="mt-2 tabular-nums text-neutral-700">
+                Still a coupe: {sw.signatureHolds} of {sw.total}. Wheels fit: {sw.wheelFits}. Fits the box: {sw.fits}.
+              </p>
             )}
-            <h3 className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-neutral-500">Not a copy</h3>
-            <p className={`text-xs ${unique.pass ? 'text-neutral-700' : 'font-medium text-rose-600'}`}>
-              {unique.pass ? '✓' : '✗'} Nearest reference: {unique.nearest.name}, {(unique.nearest.d / unique.spread).toFixed(2)}× the typical gap between real cars (needs ≥ 0.40).
+            <p className="mt-3 text-neutral-500">
+              {UNIQUE.pass ? '✓ Not a copy' : '✗ Close to a real car'}: nearest of 8 real coupes is the {UNIQUE.nearest.name}. Their measurements are unverified estimates.
             </p>
           </div>
-
           <div className="min-w-0">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Preset for the 3D Lab</h3>
+            <h2 className={`${heading} mb-2`}>Preset for the 3D Lab</h2>
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard.writeText(exportJson).then(() => {
+                void navigator.clipboard.writeText(json).then(() => {
                   setCopied(true)
                   setTimeout(() => setCopied(false), 1200)
                 })
               }}
-              className="rounded border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50"
+              className="rounded border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50"
             >
-              {copied ? 'Copied' : 'Copy JSON (meters)'}
+              {copied ? 'Copied' : 'Copy JSON'}
             </button>
-            <pre className="mt-2 max-h-48 overflow-auto rounded bg-neutral-100 p-2 text-[10px] leading-tight">{exportJson}</pre>
+            <pre className="mt-2 max-h-40 overflow-auto rounded bg-neutral-100 p-2 text-[10px] leading-tight">{json}</pre>
           </div>
         </div>
       </section>

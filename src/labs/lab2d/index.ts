@@ -6,18 +6,15 @@ export {
   ARCHETYPE_PRESETS,
   ARCHETYPE_IDS,
   ARCHETYPES,
-  EXPLORE_UNITS,
   LAB_LIMITS_UNITS,
   PRESETS,
   geometry,
   hardpoints,
-  holdBand,
   labRanges,
-  lineHolds,
   runChecks,
   sweep,
   type Preset,
   type Range,
 } from './archetypes'
 export { build, toCoreHardpoints, uniqueness, type ArchetypeId, type Check, type Geometry, type Hardpoints, type LabHardpoints, type Params, type Shape } from './model'
-export type { ArchetypePreset } from './coreShim'
+export { DEFAULT_LINES, type CoupeParams, type LineKey, type LinePart, type Lines } from './coupe'

@@ -8,6 +8,7 @@
 // to meters with any set of proportions.
 
 import { BOX_MAX_M, type Hardpoints as CoreHardpoints, type Point } from '../../core'
+import type { Lines } from './coupe'
 import { REFERENCES, type ArchetypeId, type RefCar } from './references'
 
 export type { ArchetypeId } from './references'
@@ -62,11 +63,15 @@ export interface ArchetypeDef {
   signature: string
   defaultWidth: number
   /** Scale-model stylization on the averaged proportions (multipliers). */
-  styleParams: Partial<Record<keyof Params, number>>
+  styleParams?: Partial<Record<keyof Params, number>>
   /** Stylization on the averaged line (pushes the signature a little further). */
-  styleShape: (s: Shape) => Shape
+  styleShape?: (s: Shape) => Shape
   /** Upper outline, front bottom → rear bottom. Corners break the spline. */
-  nodes: (s: Shape) => Node[]
+  nodes?: (s: Shape) => Node[]
+  /** A drawn archetype: its own line and proportions instead of the average… */
+  base?: { shape: Shape; params: Params }
+  /** …and its own geometry instead of the node spline. */
+  draw?: (params: Params, lines?: Lines) => Geometry
   /** Beltline kick-up ahead of the rear wheel: at u, rising by a share of bodyHeight. */
   beltKick?: { u: number; rise: number }
   checks: (g: Geometry) => Check[]
@@ -278,7 +283,7 @@ export function build(def: ArchetypeDef, shape: Shape, params: Params): Geometry
   const roof = roofOf(p)
   const belt = beltOf(p)
 
-  const nodes = def.nodes(shape)
+  const nodes = def.nodes?.(shape) ?? []
   const pts = nodes.map((n) => toPt(n, p))
   const outline = spline(pts, nodes.map((n) => n.corner))
   const samples: Pt[] = []
@@ -356,26 +361,7 @@ export function commonChecks(g: Geometry): Check[] {
   ]
 }
 
-/**
- * "One sweep" from the roof peak to the tail: y never rises again after the
- * peak, and the curve never dips under the straight roof-end → tail chord
- * (a dip is a notch or a trunk deck step). Returns the worst violation, meters.
- */
-function sweepViolation(samples: Pt[], roofEnd: Pt, tail: Pt) {
-  const seg = samples.filter((s) => s.x >= roofEnd.x - 1e-6 && s.x <= tail.x + 1e-6)
-  let worst = 0
-  let lowest = Infinity
-  for (const s of seg) {
-    worst = Math.max(worst, s.y - lowest) // rising again
-    lowest = Math.min(lowest, s.y)
-    const t = (s.x - roofEnd.x) / (tail.x - roofEnd.x || 1)
-    const chordY = roofEnd.y + t * (tail.y - roofEnd.y)
-    worst = Math.max(worst, chordY - s.y) // dipping under the chord
-  }
-  return worst
-}
-
-export { deg, pct, cm, sweepViolation, lengthOf, roofOf, beltOf }
+export { deg, pct, cm, lengthOf, roofOf, beltOf }
 
 /** Strip the Lab-only fields: the core Hardpoints the 3D Lab gets. */
 export function toCoreHardpoints(h: LabHardpoints): Hardpoints {
