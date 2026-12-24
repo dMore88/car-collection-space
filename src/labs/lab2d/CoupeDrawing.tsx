@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
 import { isSize, isTop, type AppLimits, type ControlKey } from './appLimits'
 import { PLAN_KEYS, type PlanKey } from './car'
-import { COUPE_UNITS, buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
+import { buildCoupe, warp, type CoupeGeometry, type LineKey, type Mark, type Warp } from './coupe'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { formatUnits } from './format'
 import { coupePlan, coupeTopView, tires, type Top, type TopPoint } from './plan'
@@ -13,23 +13,21 @@ import { endPath, mapPath, pt, sidePath } from './views'
 // around it. Real meters; screen y = −y, ground at 0.
 
 const U = UNIT_M
-// The default car sits in the middle; the top view sits right
-// under the side view, with the front view on its left and the rear view on its right.
-const CENTER = ((COUPE_UNITS.wheelbase + COUPE_UNITS.rearOverhang - COUPE_UNITS.frontOverhang) / 2) * U
-const VIEW = { x: CENTER - 8.5 * U, y: -3.1 * U, w: 17 * U, h: 8 * U }
-const LOWER_GROUND = 4 * U // the front and rear views stand on a grid line too
+// Side view over top view on the left; front view over rear view on the right.
+const VIEW = { x: -3.6 * U, y: -3.1 * U, w: 16 * U, h: 8 * U }
 const TOP_Y = 2.65 * U // center line of the top view
+const REAR_GROUND = 4 * U // the rear view stands on a grid line; the front view shares the side view's ground
+const END_X = 9.8 * U
 
-/** The front and rear views stay put, unless a long car needs their place. */
-function endsAt({ frontOverhang, wheelbase, rearOverhang, width }: CoupeGeometry['params']) {
-  const room = width / 2 + 0.3 * U
-  const edge = VIEW.w / 2 - width / 2 - 0.05 * U
-  return {
-    front: Math.max(CENTER - edge, Math.min(CENTER - 5.8 * U, -frontOverhang - room)),
-    rear: Math.min(CENTER + edge, Math.max(CENTER + 5.8 * U, wheelbase + rearOverhang + room)),
-  }
+/** Center line of the front and rear views. They stay put, unless a long car needs their place. */
+function endsAt({ wheelbase, rearOverhang, width }: CoupeGeometry['params']): Ends {
+  const x = Math.min(VIEW.x + VIEW.w - width / 2 - 0.05 * U, Math.max(END_X, wheelbase + rearOverhang + width / 2 + 1.95 * U))
+  return [
+    { x, ground: 0, art: FRONT },
+    { x, ground: REAR_GROUND, art: REAR },
+  ]
 }
-type Ends = ReturnType<typeof endsAt>
+type Ends = readonly { x: number; ground: number; art: EndArt }[]
 
 const INK = '#171717'
 const RED = '#dc2626'
@@ -216,48 +214,6 @@ function TopSides(car: CarProps) {
   )
 }
 
-const ANCHOR_NAME: Record<PlanKey, string> = { front: 'Front', middle: 'Middle', rear: 'Rear' }
-
-/** The three points that shape the top view. Click one to get its sliders. */
-function Anchors({ g, anchor, onAnchor }: { g: CoupeGeometry; anchor: PlanKey; onAnchor: (k: PlanKey) => void }) {
-  const plan = g.car.plan ?? coupePlan(g.params)
-  return (
-    <g>
-      {PLAN_KEYS.map((k) => {
-        const { x, z } = plan[k]
-        const on = k === anchor
-        return (
-          <g
-            key={k}
-            role="button"
-            tabIndex={0}
-            aria-label={`${ANCHOR_NAME[k]} anchor`}
-            aria-pressed={on}
-            className="group cursor-pointer outline-none"
-            onClick={() => onAnchor(k)}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' && e.key !== ' ') return
-              e.preventDefault()
-              onAnchor(k)
-            }}
-          >
-            {[-z, z].map((y) => (
-              <g key={y}>
-                <circle cx={x} cy={y} r={0.13} fill="transparent" />
-                <circle cx={x} cy={y} r={0.075} fill="none" stroke={BLUE} strokeWidth={0.012} className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
-                <circle cx={x} cy={y} r={0.042} fill={on ? BLUE : '#ffffff'} stroke={BLUE} strokeWidth={0.014} />
-              </g>
-            ))}
-            <Label x={x + (k === 'front' ? -0.1 : k === 'rear' ? 0.1 : 0)} y={k === 'middle' ? -g.params.width / 2 - 0.04 : -z - 0.06} anchor={k === 'front' ? 'end' : k === 'rear' ? 'start' : 'middle'} fill={BLUE}>
-              {ANCHOR_NAME[k]}
-            </Label>
-          </g>
-        )
-      })}
-    </g>
-  )
-}
-
 function Views({ ends, ...car }: CarProps & { ends: Ends }) {
   return (
     <>
@@ -267,13 +223,116 @@ function Views({ ends, ...car }: CarProps & { ends: Ends }) {
       <g transform={`translate(${-car.g.params.frontOverhang} ${TOP_Y})`}>
         <TopSides {...car} />
       </g>
-      <g transform={`translate(${ends.front} ${LOWER_GROUND})`}>
-        <EndView {...car} art={FRONT} />
-      </g>
-      <g transform={`translate(${ends.rear} ${LOWER_GROUND})`}>
-        <EndView {...car} art={REAR} />
-      </g>
+      {ends.map(({ x, ground, art }) => (
+        <g key={ground} transform={`translate(${x} ${ground})`}>
+          <EndView {...car} art={art} />
+        </g>
+      ))}
     </>
+  )
+}
+
+// ── Points to click ──────────────────────────────────────────────────────
+
+interface Spot {
+  control: ControlKey
+  label: string
+  /** Screen position. Mirrored views show the same point twice. */
+  at: [x: number, y: number][]
+}
+
+const ANCHOR_NAME: Record<PlanKey, string> = { front: 'Front anchor', middle: 'Middle anchor', rear: 'Rear anchor' }
+
+/** Every view with its points, each one tied to the slider that moves it. */
+function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number, y: number, w: number, h: number]; spots: Spot[] }[] {
+  const p = g.params
+  const h = g.hardpoints
+  const w = warp(p)
+  const nose = -p.frontOverhang
+  const at = ({ x, y }: Point): [number, number][] => [[nose + x, -y]]
+  const plan = g.car.plan ?? coupePlan(p)
+  const pad = 0.12
+  const half = p.width / 2
+  const shoulder = p.rideHeight + p.bodyHeight
+  return [
+    {
+      name: 'Side view',
+      box: [nose - pad, -h.height - pad, h.length + 2 * pad, h.height + pad],
+      spots: [
+        { control: 'frontOverhang', label: 'Front overhang', at: at(h.frontBumper) },
+        { control: 'hood', label: 'Hood', at: at(h.hoodFront) },
+        { control: 'windshield', label: 'Windshield', at: at(h.cowl) },
+        { control: 'roof', label: 'Roof to tail', at: at(h.roofStart) },
+        { control: 'cabinHeight', label: 'Cabin height', at: at(h.roofEnd) },
+        { control: 'cut', label: 'Tail cut', at: at(h.tailTop) },
+        { control: 'rearOverhang', label: 'Rear overhang', at: at(h.rearBumper) },
+        { control: 'wheelDiameter', label: 'Wheel size', at: [[0, -p.wheelDiameter]] },
+        { control: 'wheelbase', label: 'Wheelbase', at: [[p.wheelbase, -p.wheelDiameter / 2]] },
+      ],
+    },
+    {
+      name: 'Top view',
+      box: [nose - pad, TOP_Y - half - pad, h.length + 2 * pad, p.width + 2 * pad],
+      spots: PLAN_KEYS.map((k) => ({ control: `${k}Z` as const, label: ANCHOR_NAME[k], at: [[nose + plan[k].x, TOP_Y - plan[k].z], [nose + plan[k].x, TOP_Y + plan[k].z]] })),
+    },
+    ...ends.map(({ x, ground, art }) => ({
+      name: art === FRONT ? 'Front view' : 'Rear view',
+      box: [x - half - pad, ground - h.height - pad, p.width + 2 * pad, h.height + pad] as [number, number, number, number],
+      spots: [
+        { control: 'width', label: 'Body width', at: [[x - half, ground - w.y(52)], [x + half, ground - w.y(52)]] },
+        { control: 'cabinWidth', label: 'Cabin width', at: [[x - p.cabinWidth / 2, ground - shoulder], [x + p.cabinWidth / 2, ground - shoulder]] },
+      ] as Spot[],
+    })),
+  ]
+}
+
+/** All three sliders of an anchor belong to its point. */
+const spotOf = (k: ControlKey): ControlKey => (isTop(k) ? (k.replace(/(X|Round)$/, 'Z') as ControlKey) : k)
+
+const HIDDEN = 'opacity-0 transition-opacity group-hover/view:opacity-100 group-focus-within/view:opacity-100 [@media(hover:none)]:opacity-100'
+
+/** The points show up when the pointer is over their view; the one in use always shows. */
+function Spots({ g, ends, active, onPick }: { g: CoupeGeometry; ends: Ends; active: ControlKey; onPick: (k: ControlKey) => void }) {
+  return (
+    <g>
+      {spotsOf(g, ends).map(({ name, box: [x, y, w, h], spots }) => (
+        <g key={name} className="group/view" role="group" aria-label={`${name}: points`}>
+          <rect x={x} y={y} width={w} height={h} fill="transparent" />
+          {spots.map(({ control, label, at }) => {
+            const on = spotOf(active) === control
+            return (
+              <g
+                key={control}
+                role="button"
+                tabIndex={0}
+                aria-label={label}
+                aria-pressed={on}
+                className={`group/spot cursor-pointer outline-none ${on ? '' : HIDDEN}`}
+                onClick={() => onPick(control)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return
+                  e.preventDefault()
+                  onPick(control)
+                }}
+              >
+                {at.map(([cx, cy], i) => (
+                  <g key={i}>
+                    <circle cx={cx} cy={cy} r={0.1} fill="transparent" />
+                    <circle cx={cx} cy={cy} r={0.075} fill="none" stroke={BLUE} strokeWidth={0.012} className="opacity-0 group-hover/spot:opacity-100 group-focus-visible/spot:opacity-100" />
+                    <circle cx={cx} cy={cy} r={0.042} fill={on ? BLUE : '#ffffff'} stroke={BLUE} strokeWidth={0.014} />
+                  </g>
+                ))}
+                <g className="pointer-events-none opacity-0 group-hover/spot:opacity-100 group-focus-visible/spot:opacity-100">
+                  <Label x={at[0][0]} y={at[0][1] - 0.11} fill={BLUE}>
+                    {label}
+                  </Label>
+                </g>
+              </g>
+            )
+          })}
+        </g>
+      ))}
+    </g>
   )
 }
 
@@ -281,7 +340,7 @@ function Views({ ends, ...car }: CarProps & { ends: Ends }) {
 
 /** Fixed: lines sit half a wheel off the axle, so the default front wheel fills one square. */
 function Grid() {
-  const xs = Array.from({ length: 18 }, (_, i) => (i - 6.5) * U)
+  const xs = Array.from({ length: 16 }, (_, i) => (i - 3.5) * U)
   const ys = Array.from({ length: 8 }, (_, i) => (i - 3) * U)
   return (
     <g stroke="#dcdcdc" strokeWidth={0.005}>
@@ -376,11 +435,11 @@ function Measures({ g, base, marks, ends }: { g: CoupeGeometry; base: CoupeGeome
       <VDim a={0} b={p.rideHeight} at={col} value={p.rideHeight} base={d.rideHeight} red={marks.has('sill')} />
       <VDim a={p.rideHeight} b={belt} at={col} value={p.bodyHeight} base={d.bodyHeight} />
       <VDim a={belt} b={h.height} at={col} value={p.cabinHeight} base={d.cabinHeight} red={marks.has('cabin')} />
-      <VDim a={0} b={h.height} at={front - 1.15 * U} left value={h.height} base={base.hardpoints.height} />
-      {[ends.front, ends.rear].map((x) => (
-        <g key={x}>
-          <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={LOWER_GROUND + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" red={marks.has('cabinWidth')} />
-          <HDim a={x - p.width / 2} b={x + p.width / 2} at={LOWER_GROUND + 0.36} value={p.width} base={d.width} unit=" wheels wide" red={marks.has('width')} />
+      <VDim a={0} b={h.height} at={Math.max(front - 1.15 * U, VIEW.x + 1.05 * U)} left value={h.height} base={base.hardpoints.height} />
+      {ends.map(({ x, ground }) => (
+        <g key={ground}>
+          <HDim a={x - p.cabinWidth / 2} b={x + p.cabinWidth / 2} at={ground + 0.13} value={p.cabinWidth} base={d.cabinWidth} unit=" cabin" red={marks.has('cabinWidth')} />
+          <HDim a={x - p.width / 2} b={x + p.width / 2} at={ground + 0.36} value={p.width} base={d.width} unit=" wheels wide" red={marks.has('width')} />
         </g>
       ))}
       <Label x={0} y={-p.wheelDiameter / 2 + 0.025}>
@@ -415,18 +474,14 @@ function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; act
   if (!isSize(active)) {
     const parts = active === 'corners' ? null : active === 'cut' ? ['roof', 'tail'] : [active as string]
     const w = warp(p)
-    const ends = [
-      { x: places.front, art: FRONT },
-      { x: places.rear, art: REAR },
-    ]
     return (
       <>
       {active === 'corners' &&
-        ends.map(({ x, art }) =>
+        places.map(({ x, ground, art }) =>
           [lo, hi].map((v, i) => {
             const half = <path {...line} d={mapPath(cornered(art.body, v), w.z, w.y)} />
             return (
-              <g key={`${x}-${name[i]}`} transform={`translate(${x} ${LOWER_GROUND})`}>
+              <g key={`${ground}-${name[i]}`} transform={`translate(${x} ${ground})`}>
                 {half}
                 <g transform="scale(-1 1)">{half}</g>
               </g>
@@ -493,10 +548,10 @@ function LimitGuides({ g, active, limits, top, places }: { g: CoupeGeometry; act
     case 'cabinWidth':
       return (
         <g>
-          {[places.front, places.rear].map((x) => (
-            <g key={x}>
-              {upright(ends.map((v) => x + v / 2), LOWER_GROUND, above)}
-              {upright(ends.map((v) => x - v / 2), LOWER_GROUND, above, false)}
+          {places.map(({ x, ground }) => (
+            <g key={ground}>
+              {upright(ends.map((v) => x + v / 2), ground, above)}
+              {upright(ends.map((v) => x - v / 2), ground, above, false)}
             </g>
           ))}
         </g>
@@ -552,11 +607,11 @@ interface DrawingProps {
   active: ControlKey
   /** Top view controls, to draw their limits. */
   top: Top
-  anchor: PlanKey
-  onAnchor: (k: PlanKey) => void
+  /** A point was clicked: its slider should open. */
+  onPick: (k: ControlKey) => void
 }
 
-export function CoupeDrawing({ g, base, marks, show, limits, active, top, anchor, onAnchor }: DrawingProps) {
+export function CoupeDrawing({ g, base, marks, show, limits, active, top, onPick }: DrawingProps) {
   const ends = endsAt(g.params)
   return (
     <svg
@@ -568,9 +623,7 @@ export function CoupeDrawing({ g, base, marks, show, limits, active, top, anchor
       {show.grid && <Grid />}
       <g stroke={INK} strokeWidth={0.01}>
         <line x1={VIEW.x} x2={VIEW.x + VIEW.w} y1={0} y2={0} />
-        {[ends.front, ends.rear].map((x) => (
-          <line key={x} x1={x - g.params.width / 2 - 0.12} x2={x + g.params.width / 2 + 0.12} y1={LOWER_GROUND} y2={LOWER_GROUND} />
-        ))}
+        <line x1={ends[1].x - g.params.width / 2 - 0.12} x2={ends[1].x + g.params.width / 2 + 0.12} y1={REAR_GROUND} y2={REAR_GROUND} />
       </g>
       {show.base && (
         <Views g={base} ends={ends} marks={NO_MARKS} ink={BLUE} ghost />
@@ -581,9 +634,7 @@ export function CoupeDrawing({ g, base, marks, show, limits, active, top, anchor
       )}
       <LimitGuides g={g} active={active} limits={limits} top={top} places={ends} />
       {show.hardpoints && <Hardpoints g={g} />}
-      <g transform={`translate(${-g.params.frontOverhang} ${TOP_Y})`}>
-        <Anchors g={g} anchor={anchor} onAnchor={onAnchor} />
-      </g>
+      <Spots g={g} ends={ends} active={active} onPick={onPick} />
     </svg>
   )
 }

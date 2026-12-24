@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BOX_MAX_M, SCALE, mToScaleCm, mToUnits, unitsToM } from '../../core'
-import { DEFAULT_LIMITS, exportLimits, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
+import { DEFAULT_LIMITS, exportLimits, isTop, loadLimits, rangeOf, saveLimits, type AppLimits, type ControlKey, type Limit } from './appLimits'
 import { PLAN_KEYS, type PlanKey } from './car'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
@@ -28,17 +28,26 @@ import { DEFAULT_TOP, type Top } from './plan'
 
 type Units = Record<keyof CoupeParams, number>
 
-const SLIDERS: { key: keyof CoupeParams; label: string }[] = [
-  { key: 'wheelbase', label: 'Wheelbase' },
-  { key: 'frontOverhang', label: 'Front overhang' },
-  { key: 'rearOverhang', label: 'Rear overhang' },
-  { key: 'rideHeight', label: 'Ride height' },
-  { key: 'bodyHeight', label: 'Body height' },
-  { key: 'cabinHeight', label: 'Cabin height' },
-  { key: 'width', label: 'Body width' },
-  { key: 'cabinWidth', label: 'Cabin width' },
-  { key: 'wheelDiameter', label: 'Wheel size' },
+// The panel, one group open at a time.
+type GroupId = 'wheels' | 'body' | 'ends' | 'lines' | 'top'
+const SIZE_GROUPS: { id: GroupId; title: string; keys: (keyof CoupeParams)[] }[] = [
+  { id: 'wheels', title: 'Wheels', keys: ['wheelDiameter', 'wheelbase', 'rideHeight'] },
+  { id: 'body', title: 'Body and cabin', keys: ['bodyHeight', 'width', 'cabinHeight', 'cabinWidth'] },
+  { id: 'ends', title: 'Front and rear', keys: ['frontOverhang', 'rearOverhang'] },
 ]
+const groupOf = (k: ControlKey): GroupId => (isTop(k) ? 'top' : (SIZE_GROUPS.find((s) => (s.keys as string[]).includes(k))?.id ?? 'lines'))
+
+const SIZE_LABEL: Record<keyof CoupeParams, string> = {
+  wheelbase: 'Wheelbase',
+  frontOverhang: 'Front overhang',
+  rearOverhang: 'Rear overhang',
+  rideHeight: 'Ride height',
+  bodyHeight: 'Body height',
+  cabinHeight: 'Cabin height',
+  width: 'Body width',
+  cabinWidth: 'Cabin width',
+  wheelDiameter: 'Wheel size',
+}
 const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'base', label: 'Default car (blue)' },
   { key: 'measures', label: 'Measures' },
@@ -69,6 +78,23 @@ const roundDeep = (o: unknown): unknown =>
 // Corners never affect a rule, so checks skip the rounding work.
 const checksFor = (units: Units, lines: Lines, top: Top) => coupeChecks(buildCoupe(paramsFromUnits(units), { ...lines, corners: DEFAULT_LINES.corners }, top), BOX_MAX_M)
 
+function Group({ title, hint, open, onToggle, children }: { title: string; hint: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <section className="border-t border-neutral-200">
+      <h2>
+        <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 py-2.5 text-left text-xs hover:bg-neutral-50">
+          <span aria-hidden="true" className={`text-neutral-500 transition-transform ${open ? 'rotate-90' : ''}`}>
+            ›
+          </span>
+          <span className="font-semibold text-neutral-900">{title}</span>
+          <span className="ml-auto text-neutral-500">{hint}</span>
+        </button>
+      </h2>
+      {open && <div className="space-y-3 pb-4">{children}</div>}
+    </section>
+  )
+}
+
 interface StepperProps {
   id: ControlKey
   label: string
@@ -83,6 +109,8 @@ interface StepperProps {
   onChange: (v: number) => void
   onLimit: (l: Limit) => void
   onActive: () => void
+  /** The control in use, marked in blue. */
+  isActive: boolean
 }
 
 // Two native sliders share one row: only their handles catch the pointer.
@@ -91,7 +119,7 @@ const LIMIT_HANDLE =
   '[&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-2.5 [&::-webkit-slider-thumb]:cursor-ew-resize [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-sm [&::-webkit-slider-thumb]:bg-blue-600 ' +
   '[&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-2.5 [&::-moz-range-thumb]:cursor-ew-resize [&::-moz-range-thumb]:rounded-sm [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-blue-600'
 
-function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, onLimit, onActive }: StepperProps) {
+function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, onLimit, onActive, isActive }: StepperProps) {
   const { min, max, step } = rangeOf(id)
   const snap = (v: number) => round(Math.min(max, Math.max(min, v)), 2)
   // Which steps break a rule. Rules this control can't fix (broken at every step)
@@ -108,7 +136,7 @@ function Stepper({ id, label, ends, value, format, checksAt, limit, onChange, on
   }
 
   return (
-    <div onPointerDownCapture={onActive} onFocusCapture={onActive}>
+    <div onPointerDownCapture={onActive} onFocusCapture={onActive} className={`-mx-2 rounded px-2 py-1 ${isActive ? 'bg-blue-50' : ''}`}>
       <div className="flex items-baseline justify-between text-xs">
         <label htmlFor={id} className="font-medium text-neutral-800">
           {label}
@@ -171,13 +199,28 @@ export function Lab2DPage() {
   const [lines, setLines] = useState<Lines>(DEFAULT_LINES)
   const [top, setTop] = useState<Top>(DEFAULT_TOP)
   const [anchor, setAnchor] = useState<PlanKey>('front')
-  const anchorPanel = useRef<HTMLElement>(null)
+  const [open, setOpen] = useState<GroupId | null>('wheels')
+  const [picked, setPicked] = useState<{ key: ControlKey } | null>(null)
   const [show, setShow] = useState<Layers>({ base: true, measures: true, hardpoints: true, grid: true })
   const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
   const [copied, setCopied] = useState(false)
   const [limits, setLimits] = useState<AppLimits>(loadLimits)
   const [active, setActive] = useState<ControlKey>('wheelbase')
   useEffect(() => saveLimits(limits), [limits])
+
+  // A point clicked on the drawing: open its group, then move to its slider.
+  const pick = (key: ControlKey) => {
+    setActive(key)
+    setOpen(groupOf(key))
+    if (isTop(key)) setAnchor(PLAN_KEYS.find((k) => key.startsWith(k))!)
+    setPicked({ key })
+  }
+  useEffect(() => {
+    const slider = picked && document.getElementById(picked.key)
+    slider?.focus({ preventScroll: true })
+    slider?.parentElement?.scrollIntoView({ block: 'nearest' })
+  }, [picked])
+  const group = (id: GroupId) => ({ open: open === id, onToggle: () => setOpen((o) => (o === id ? null : id)) })
 
   const shared = (key: ControlKey) => ({
     id: key,
@@ -188,6 +231,7 @@ export function Lab2DPage() {
       setLimits((all) => ({ ...all, [key]: [fit(lo), fit(hi)] }))
     },
     onActive: () => setActive(key),
+    isActive: active === key,
   })
 
   const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top), [units, lines, top])
@@ -216,7 +260,7 @@ export function Lab2DPage() {
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[300px_1fr] text-sm">
-      <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-r border-neutral-200 bg-white p-4">
+      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-neutral-200 bg-white p-4">
         <div className="flex gap-1">
           {ARCHETYPE_IDS.map((a) => (
             <button
@@ -231,8 +275,8 @@ export function Lab2DPage() {
           ))}
         </div>
 
-        <section className="space-y-1.5 text-xs">
-          <h2 className={heading}>Show</h2>
+        <section className="grid grid-cols-2 gap-1.5 text-xs">
+          <h2 className={`${heading} col-span-2`}>Show</h2>
           {LAYERS.map(({ key, label }) => (
             <label key={key} className="flex items-center gap-2">
               <input type="checkbox" className="accent-neutral-900" checked={show[key]} onChange={(e) => setShow((s) => ({ ...s, [key]: e.target.checked }))} /> {label}
@@ -240,52 +284,51 @@ export function Lab2DPage() {
           ))}
         </section>
 
-        <section className="space-y-3">
-          <h2 className={heading}>
-            Proportions <span className="font-normal text-neutral-500">in wheels. Red breaks a rule, blue is the app's min and max</span>
-          </h2>
-          {SLIDERS.map((s) => (
-            <Stepper
-              key={s.key}
-              {...shared(s.key)}
-              label={s.label}
-              value={units[s.key]}
-              format={formatUnits}
-              checksAt={(v) => checksFor(s.key === 'wheelDiameter' ? settle({ ...units, [s.key]: v }) : { ...units, [s.key]: v }, lines, top)}
-              onChange={(v) => setUnits((u) => settle({ ...u, [s.key]: v }))}
-            />
-          ))}
-        </section>
+        <p className="text-xs text-neutral-500">Click a point on the drawing to get its slider. Red breaks a rule, blue is the app's min and max.</p>
 
-        <section className="space-y-3">
-          <h2 className={heading}>
-            Lines <span className="font-normal text-neutral-500">0 to {LINE_MAX}</span>
-          </h2>
-          {LINE_CONTROLS.map(({ key, label, ends }) => (
-            <Stepper
-              key={key}
-              {...shared(key)}
-              label={label}
-              value={lines[key]}
-              format={String}
-              checksAt={(v) => checksFor(units, { ...lines, [key]: v }, top)}
-              ends={ends}
-              onChange={(v) => setLines((l) => ({ ...l, [key]: v }))}
-            />
+        <div className="border-b border-neutral-200">
+          {SIZE_GROUPS.map(({ id, title, keys }) => (
+            <Group key={id} title={title} hint="in wheels" {...group(id)}>
+              {keys.map((key) => (
+                <Stepper
+                  key={key}
+                  {...shared(key)}
+                  label={SIZE_LABEL[key]}
+                  value={units[key]}
+                  format={formatUnits}
+                  checksAt={(v) => checksFor(key === 'wheelDiameter' ? settle({ ...units, [key]: v }) : { ...units, [key]: v }, lines, top)}
+                  onChange={(v) => setUnits((u) => settle({ ...u, [key]: v }))}
+                />
+              ))}
+            </Group>
           ))}
-        </section>
 
-        <section ref={anchorPanel} className="space-y-3">
-          <h2 className={heading}>
-            Top view <span className="font-normal text-neutral-500">pick an anchor here or on the drawing</span>
-          </h2>
+          <Group title="Lines" hint={`0 to ${LINE_MAX}`} {...group('lines')}>
+            {LINE_CONTROLS.map(({ key, label, ends }) => (
+              <Stepper
+                key={key}
+                {...shared(key)}
+                label={label}
+                value={lines[key]}
+                format={String}
+                checksAt={(v) => checksFor(units, { ...lines, [key]: v }, top)}
+                ends={ends}
+                onChange={(v) => setLines((l) => ({ ...l, [key]: v }))}
+              />
+            ))}
+          </Group>
+
+          <Group title="Top view" hint="three anchors" {...group('top')}>
           <div className="flex gap-1">
             {PLAN_KEYS.map((k) => (
               <button
                 key={k}
                 type="button"
                 aria-pressed={k === anchor}
-                onClick={() => setAnchor(k)}
+                onClick={() => {
+                  setAnchor(k)
+                  setActive(`${k}Z`)
+                }}
                 className={`flex-1 rounded px-2 py-1 text-xs font-medium ${k === anchor ? 'bg-blue-600 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}`}
               >
                 {ANCHOR_LABEL[k]}
@@ -307,7 +350,8 @@ export function Lab2DPage() {
               />
             )
           })}
-        </section>
+          </Group>
+        </div>
 
         <button
           type="button"
@@ -327,11 +371,7 @@ export function Lab2DPage() {
 
       <section className="min-h-0 overflow-y-auto bg-white">
         <CoupeDrawing
-          g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} top={top} anchor={anchor}
-          onAnchor={(k) => {
-            setAnchor(k)
-            anchorPanel.current?.scrollIntoView({ block: 'nearest' })
-          }}
+          g={g} base={BASE} marks={marks} show={show} limits={limits} active={active} top={top} onPick={pick}
         />
 
         <div className="border-t border-neutral-200 p-4">

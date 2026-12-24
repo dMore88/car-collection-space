@@ -30,7 +30,7 @@ describe.each(CASES)('coupeViews: %s', (_, u, l) => {
   it('reads the very paths the page draws', () => {
     const g = buildCoupe(params, lines)
     const show = { grid: false, base: false, hardpoints: false, measures: false }
-    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<Mark>(), show, limits: DEFAULT_LIMITS, active: 'wheelbase', top: DEFAULT_TOP, anchor: 'front', onAnchor: () => {} }))
+    const html = renderToStaticMarkup(createElement(CoupeDrawing, { g, base: g, marks: new Set<Mark>(), show, limits: DEFAULT_LIMITS, active: 'wheelbase', top: DEFAULT_TOP, onPick: () => {} }))
     const side = sidePath(g).body
     expect(html).toContain(`d="${side}"`)
     // Every corner of the drawn path is a point of the exported outline.
