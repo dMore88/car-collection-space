@@ -18,17 +18,17 @@ import {
   type CoupeParams,
   type Lines,
   type CoupeCheck,
-  type Mark,
   type PointEdits,
 } from './coupe'
 import { formatUnits } from './format'
 import { PRESETS } from './index'
 import { Inspections } from './Inspections'
+import { useInspections } from './useInspections'
 import { DEFAULT_TOP, coupePlan, type Top, type TopKey } from './plan'
 import { ANCHOR_PARTS, MOVES, anchorControls, moveLabel, partOf, runsForward, type Anchor, type AnchorKey, type PartId } from './points'
 
 // 2D Shape Lab: one base drawing per archetype. Every control is an anchor on the
-// drawing: it sets a size, bends a line or moves a point. A broken rule turns its part red.
+// drawing: it sets a size, bends a line or moves a point. An inspection turns the parts with a broken rule red.
 // Coupe only for now: Muscle and SUV still need their own base drawing.
 
 type Units = Record<keyof CoupeParams, number>
@@ -175,13 +175,14 @@ export function Lab2DPage() {
       isTop(k) ? { ...top, [k]: v } : top,
       isPoint(k) || isBody(k) ? { ...e, [k]: v } : e,
     )
-  const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
+  const { inspections, marks, toFix, start, clear } = useInspections(g)
+  const fixing = (all: CoupeCheck[]) => all.filter((c) => toFix.includes(c.label))
   // Rounding the side outline never affects a rule, so the checks skip that work.
   const sharp = Object.fromEntries(Object.entries(edits).filter(([k]) => !(isPoint(k as ControlKey) && k.endsWith(':round')))) as Edits
+  /** Red marks on a slider help fix what the last inspection found. Before one, there are none. */
   const checksAt = (k: ControlKey) => (v: number) => {
-    if (isBody(k)) return coupeChecks(moveAnchor(g, k, v), BOX_MAX_M)
-    if (k === 'corners' || (isPoint(k) && k.endsWith(':round'))) return checks
-    return coupeChecks(carAt(k, v, { ...lines, corners: DEFAULT_LINES.corners }, sharp), BOX_MAX_M)
+    if (toFix.length === 0 || k === 'corners' || (isPoint(k) && k.endsWith(':round'))) return []
+    return fixing(coupeChecks(isBody(k) ? moveAnchor(g, k, v) : carAt(k, v, { ...lines, corners: DEFAULT_LINES.corners }, sharp), BOX_MAX_M))
   }
   const change = (k: ControlKey) => (v: number) => {
     if (isSize(k)) setUnits((u) => settle({ ...u, [k]: v }))
@@ -238,7 +239,6 @@ export function Lab2DPage() {
     </button>
   )
 
-  const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
   const h = g.hardpoints
 
   const sizes: [string, number][] = [
@@ -307,6 +307,7 @@ export function Lab2DPage() {
             setLines(DEFAULT_LINES)
             setTop(DEFAULT_TOP)
             setEdits({})
+            clear()
           }}
           className="rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50"
         >
@@ -316,7 +317,7 @@ export function Lab2DPage() {
 
       <section className="relative min-h-0 bg-white">
         <CoupeDrawing g={g} base={BASE} marks={marks} show={show} anchor={anchor} onPick={pick} onNudge={nudge} />
-        <Inspections checks={checks} sizes={sizes} />
+        <Inspections inspections={inspections} onRun={start} sizes={sizes} />
       </section>
     </div>
   )
