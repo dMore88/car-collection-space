@@ -14,8 +14,8 @@ export interface Inspection {
   /** Rules the last finished inspection found broken, by label. */
   before: string[]
 }
-/** Time each rule takes, ms. */
-const TURN = 320
+/** Time each rule takes, ms: long enough to see its spinner go round. */
+const TURN = 500
 
 export function useInspections(g: CoupeGeometry) {
   const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])

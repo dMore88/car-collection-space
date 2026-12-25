@@ -36,8 +36,8 @@ function Rule({ rule, state, wasBroken }: { rule: CoupeCheck; state: 'waiting' |
   if (state !== 'done')
     return (
       <li className={`-mx-2 flex gap-1.5 rounded px-2 py-0.5 ${state === 'checking' ? 'bg-blue-50 text-neutral-900' : 'text-neutral-500'}`}>
-        <span aria-hidden="true" className="w-3 shrink-0">
-          {state === 'checking' ? '›' : '·'}
+        <span aria-hidden="true" className="flex w-3 shrink-0 items-center justify-center">
+          {state === 'checking' ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" /> : '·'}
         </span>
         <span className="flex-1">{rule.label}</span>
         {wasBroken && <span className="shrink-0">was broken</span>}
