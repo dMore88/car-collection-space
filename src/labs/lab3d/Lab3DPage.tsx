@@ -2,13 +2,17 @@ import { Line } from '@react-three/drei'
 import { Stage } from '../../shell/Stage'
 import { CoupeStandIn } from './CoupeStandIn'
 import { carFitsBox } from './limits'
-import { BOX_MAX_M } from '../../core'
+import { BOX_MAX_M, fitsBox } from '../../core'
+import { SculptMesh, SculptOverlay } from './Sculpted'
+import { defaultSculpt } from './sculptDefault'
+import { ViewCamera } from './ViewCamera'
 import { Panel } from './Panel'
 import { useLab } from './params'
 import { useStyleMaterials } from './materials'
 import { StyleScene } from './styles'
 
-// 3D Lab: free sliders on the stand-in coupe, render style tests, limits.json export.
+// 3D Lab: the 2D Lab's coupe sculpted in clay (default), or the stand-in with free
+// sliders, render style tests and limits.json export.
 export function Lab3DPage() {
   return (
     <div className="flex h-full">
@@ -23,12 +27,27 @@ export function Lab3DPage() {
 }
 
 function LabScene() {
-  const { params, style, paint, showBox } = useLab()
+  const { model, view, overlay, params, style, paint, showBox } = useLab()
   const materials = useStyleMaterials(style, paint)
   const fits = carFitsBox(params)
+  if (model === 'drawn') {
+    // Shape only: neutral clay, whatever style is picked for the stand-in.
+    const { views, sculpt } = defaultSculpt()
+    const { length, width, height } = views.hardpoints
+    return (
+      <>
+        <StyleScene style="clay" />
+        <ViewCamera view={view} length={length} height={height} />
+        <SculptMesh sculpt={sculpt} />
+        {overlay && <SculptOverlay views={views} sculpt={sculpt} />}
+        {showBox && <BoxFootprint cx={sculpt.toWorldX(length / 2)} ok={fitsBox(length, width)} />}
+      </>
+    )
+  }
   return (
     <>
       <StyleScene style={style} />
+      <ViewCamera view={view} length={params.frontOverhang + params.wheelbase + params.rearOverhang} height={params.roofHeight} />
       <CoupeStandIn p={params} m={materials} />
       {showBox && <BoxFootprint cx={(params.frontOverhang - params.rearOverhang) / 2} ok={fits.length && fits.width} />}
     </>
