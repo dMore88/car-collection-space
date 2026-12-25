@@ -9,7 +9,7 @@
 // sliders → coupeCar → Car (see car.ts) → drawCoupe → outline. The car is the only
 // thing the drawing reads, so the JSON and the drawing can't differ.
 
-import { UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
+import { BOX_MAX_M, UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
 import { PLAN_KEYS, POINT_KEYS, type BodyKey, type Car, type CarPoint, type PointKey } from './car'
 import { BODY_RANGE, bodyStop, crossedLines, drawBody, groove, moveBody, moveTop, moveWindow, placeBody, withControl, type Body, type BodyControl, type BodyEdits, type Outlines } from './body'
 import type { Bezier, Check, Geometry, LabHardpoints, Params, Shape } from './model'
@@ -75,14 +75,35 @@ const ARCH_BODY = 0.125 // body left between the arch and the bumper, meters
 /** Shortest overhang that still holds a whole wheel arch plus a strip of body, meters. */
 export const minOverhang = (wheelDiameter: number) => wheelDiameter / 2 + ARCH_GAP + ARCH_BODY
 
-/** Overhangs never get shorter than the wheel allows: a bigger wheel pushes them out. */
-export function settle(u: Record<keyof CoupeParams, number>): Record<keyof CoupeParams, number> {
+/** The longest car, in wheels: 8 cm at 1:64. */
+export const LENGTH_MAX = Math.floor(mToUnits(BOX_MAX_M.length) * 10 + 1e-6) / 10
+type Units = Record<keyof CoupeParams, number>
+
+/**
+ * How far a size goes on this car. The cabin stays inside the body, and nothing makes
+ * the car longer than its limit: to go further, shorten another part.
+ */
+export function sizeRange(u: Units, k: keyof CoupeParams): { min: number; max: number; step: number } {
+  const range = COUPE_RANGE[k]
+  const upTo = (max: number) => ({ ...range, max: Math.round(Math.min(range.max, max) * 100) / 100 })
+  if (k === 'cabinWidth') return upTo(u.width - range.step)
+  if (k === 'wheelbase' || k === 'frontOverhang' || k === 'rearOverhang') return upTo(u[k] + LENGTH_MAX - u.wheelbase - u.frontOverhang - u.rearOverhang)
+  if (k !== 'wheelDiameter') return range
+  let max = range.max // a bigger wheel pushes the bumpers out
+  while (max > range.min && settle({ ...u, wheelDiameter: max }).wheelbase < u.wheelbase) max = Math.round((max - range.step) * 100) / 100
+  return { ...range, max }
+}
+
+/** Keeps the sizes together: overhangs leave room for the wheel (a bigger one pushes them out), the cabin fits in the body and the car in its longest length. */
+export function settle(u: Units): Units {
   const { step } = COUPE_RANGE.frontOverhang
   const floor = Math.ceil(minOverhang(unitsToM(u.wheelDiameter)) / UNIT_M / step - 1e-6) * step
   const fit = (v: number) => Math.round(Math.max(v, floor) * 100) / 100
   // The cabin stays inside the body, one step of its slider at least.
   const cabinWidth = Math.round(Math.min(u.cabinWidth, u.width - COUPE_RANGE.cabinWidth.step) * 100) / 100
-  return { ...u, frontOverhang: fit(u.frontOverhang), rearOverhang: fit(u.rearOverhang), cabinWidth }
+  const [frontOverhang, rearOverhang] = [fit(u.frontOverhang), fit(u.rearOverhang)]
+  const wheelbase = Math.round(Math.min(u.wheelbase, LENGTH_MAX - frontOverhang - rearOverhang) * 100) / 100
+  return { ...u, wheelbase, frontOverhang, rearOverhang, cabinWidth }
 }
 
 // ── Sheet → meters ───────────────────────────────────────────────────────

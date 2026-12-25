@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BOX_MAX_M, SCALE, mToScaleCm, mToUnits, unitsToM } from '../../core'
+import { BOX_MAX_M, unitsToM } from '../../core'
 import { isBody, isLine, isPoint, isSize, isTop, rangeOf, type ControlKey } from './controls'
 import { BODY_ROUND, type BodyEdits } from './body'
 import type { BodyKey, PlanKey } from './car'
@@ -14,20 +14,21 @@ import {
   coupeChecks,
   paramsFromUnits,
   settle,
+  sizeRange,
   type CoupeParams,
   type Lines,
   type CoupeCheck,
-  type Mark,
   type PointEdits,
 } from './coupe'
 import { formatUnits } from './format'
-import { ARCHETYPES, PRESETS, labRanges, sweep, uniqueness } from './index'
+import { PRESETS } from './index'
+import { Inspections } from './Inspections'
+import { useInspections } from './useInspections'
 import { DEFAULT_TOP, coupePlan, type Top, type TopKey } from './plan'
 import { ANCHOR_PARTS, MOVES, anchorControls, moveLabel, partOf, runsForward, type Anchor, type AnchorKey, type PartId } from './points'
-import { bodyForLab3D } from './surface'
 
 // 2D Shape Lab: one base drawing per archetype. Every control is an anchor on the
-// drawing: it sets a size, bends a line or moves a point. A broken rule turns its part red.
+// drawing: it sets a size, bends a line or moves a point. An inspection turns the parts with a broken rule red.
 // Coupe only for now: Muscle and SUV still need their own base drawing.
 
 type Units = Record<keyof CoupeParams, number>
@@ -39,15 +40,10 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'hardpoints', label: 'Hardpoints' },
   { key: 'grid', label: 'Wheel grid' },
 ]
-const KIND_LABEL = { signature: 'Is it still a coupe?', wheel: 'Do the wheels fit?', fit: 'Does it fit the display box?' } as const
 const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
-const UNIQUE = uniqueness(ARCHETYPES.coupe, PRESETS.coupe.shape, PRESETS.coupe.params)
-
 type Edits = PointEdits & BodyEdits
 
 const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d
-const roundDeep = (o: unknown): unknown =>
-  typeof o === 'number' ? round(o) : Array.isArray(o) ? o.map(roundDeep) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, roundDeep(v)])) : o
 
 /** A part of the car. One is open at a time. */
 function Group({ title, hint, open, onToggle, children }: { title: string; hint: string; open: boolean; onToggle: () => void; children: ReactNode }) {
@@ -152,8 +148,6 @@ export function Lab2DPage() {
   const [anchor, setAnchor] = useState<AnchorKey | null>('wheelbase')
   const [picked, setPicked] = useState<{ key: AnchorKey } | null>(null)
   const [show, setShow] = useState<Layers>({ base: true, lines: true, measures: true, hardpoints: true, grid: true })
-  const [swept, setSwept] = useState<{ lines: Lines; r: ReturnType<typeof sweep> } | null>(null)
-  const [copied, setCopied] = useState(false)
   const [active, setActive] = useState<ControlKey | null>('wheelbase')
 
   const openAnchor = (key: AnchorKey | null, control?: ControlKey) => {
@@ -181,13 +175,14 @@ export function Lab2DPage() {
       isTop(k) ? { ...top, [k]: v } : top,
       isPoint(k) || isBody(k) ? { ...e, [k]: v } : e,
     )
-  const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
+  const { inspections, marks, toFix, start, clear } = useInspections(g)
+  const fixing = (all: CoupeCheck[]) => all.filter((c) => toFix.includes(c.label))
   // Rounding the side outline never affects a rule, so the checks skip that work.
   const sharp = Object.fromEntries(Object.entries(edits).filter(([k]) => !(isPoint(k as ControlKey) && k.endsWith(':round')))) as Edits
+  /** Red marks on a slider help fix what the last inspection found. Before one, there are none. */
   const checksAt = (k: ControlKey) => (v: number) => {
-    if (isBody(k)) return coupeChecks(moveAnchor(g, k, v), BOX_MAX_M)
-    if (k === 'corners' || (isPoint(k) && k.endsWith(':round'))) return checks
-    return coupeChecks(carAt(k, v, { ...lines, corners: DEFAULT_LINES.corners }, sharp), BOX_MAX_M)
+    if (toFix.length === 0 || k === 'corners' || (isPoint(k) && k.endsWith(':round'))) return []
+    return fixing(coupeChecks(isBody(k) ? moveAnchor(g, k, v) : carAt(k, v, { ...lines, corners: DEFAULT_LINES.corners }, sharp), BOX_MAX_M))
   }
   const change = (k: ControlKey) => (v: number) => {
     if (isSize(k)) setUnits((u) => settle({ ...u, [k]: v }))
@@ -199,7 +194,7 @@ export function Lab2DPage() {
   // How far each slider goes on this car, and where it is. A point that a shorter or
   // narrower car would leave outside waits at the stop, and comes back with the room.
   const rest = useMemo(() => restingPoints(paramsFromUnits(units), lines), [units, lines])
-  const boundsOf = (k: ControlKey) => (isPoint(k) || isBody(k) ? stopsOf(g, rest, k) : k === 'cabinWidth' ? { ...rangeOf(k), max: round(units.width - rangeOf(k).step, 2) } : rangeOf(k))
+  const boundsOf = (k: ControlKey) => (isPoint(k) || isBody(k) ? stopsOf(g, rest, k) : isSize(k) ? sizeRange(units, k) : rangeOf(k))
   const within = (k: ControlKey, v: number) => Math.min(boundsOf(k).max, Math.max(boundsOf(k).min, v))
   const nudge = (k: ControlKey, way: 1 | -1) => change(k)(round(within(k, within(k, valueOf(k)) + way * boundsOf(k).step), 2))
   // The two wheel sliders are always open together, so they reset together.
@@ -207,7 +202,7 @@ export function Lab2DPage() {
   const moved = own.some((k) => (isSize(k) ? units[k] !== COUPE_UNITS[k] : isTop(k) ? top[k] !== DEFAULT_TOP[k] : isLine(k) ? lines[k] !== DEFAULT_LINES[k] : k in edits))
   const resetAnchor = () => {
     setLines((l) => ({ ...l, ...Object.fromEntries(own.filter(isLine).map((k) => [k, DEFAULT_LINES[k]])) }))
-    setUnits((u) => settle({ ...u, ...Object.fromEntries(own.filter(isSize).map((k) => [k, COUPE_UNITS[k]])) }))
+    setUnits((u) => own.filter(isSize).reduce((to, k) => settle({ ...to, [k]: Math.min(COUPE_UNITS[k], sizeRange(to, k).max) }), u))
     setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(own as string[]).includes(k))))
     setTop((t) => ({ ...t, ...Object.fromEntries(own.filter(isTop).map((k) => [k, DEFAULT_TOP[k]])) }))
   }
@@ -244,20 +239,8 @@ export function Lab2DPage() {
     </button>
   )
 
-  const marks = useMemo(() => new Set<Mark>(checks.filter((c) => !c.pass).flatMap((c) => c.marks)), [checks])
-  const failed = checks.filter((c) => !c.pass).length
   const h = g.hardpoints
 
-  const json = useMemo(
-    () =>
-      JSON.stringify(
-        roundDeep({ car: g.car, body: bodyForLab3D(g) }),
-        null,
-        2,
-      ).replace(/\[[\s\d.,-]+\]/g, (list) => list.replace(/\s+/g, ' ')),
-    [g],
-  )
-  const sw = swept?.lines === lines ? swept.r : null
   const sizes: [string, number][] = [
     ['Length', h.length],
     ['Height', h.height],
@@ -324,6 +307,7 @@ export function Lab2DPage() {
             setLines(DEFAULT_LINES)
             setTop(DEFAULT_TOP)
             setEdits({})
+            clear()
           }}
           className="rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50"
         >
@@ -331,86 +315,9 @@ export function Lab2DPage() {
         </button>
       </aside>
 
-      <section className="min-h-0 overflow-y-auto bg-white">
-        <CoupeDrawing
-          g={g} base={BASE} marks={marks} show={show} anchor={anchor} onPick={pick} onNudge={nudge}
-        />
-
-        <div className="border-t border-neutral-200 p-4">
-          <h2 className={`${heading} mb-3`} aria-live="polite">
-            Checks: {failed === 0 ? 'all rules pass' : <span className="text-red-600">{failed} {failed === 1 ? 'rule is' : 'rules are'} broken</span>}
-          </h2>
-          <div className="grid gap-x-8 gap-y-4 lg:grid-cols-3">
-            {(['signature', 'wheel', 'fit'] as const).map((kind) => (
-              <div key={kind}>
-                <h3 className="mb-2 text-xs font-medium text-neutral-500">{KIND_LABEL[kind]}</h3>
-                <ul className="space-y-2.5 text-xs">
-                  {checks
-                    .filter((c) => c.kind === kind)
-                    .map((c) => (
-                      <li key={c.label}>
-                        <div className={`flex justify-between gap-2 font-medium ${c.pass ? 'text-neutral-900' : 'text-red-600'}`}>
-                          <span>
-                            {c.pass ? '✓' : '✗'} {c.label}
-                          </span>
-                          <span className="shrink-0 tabular-nums">{c.value}</span>
-                        </div>
-                        <p className="text-neutral-500">{c.why}</p>
-                      </li>
-                    ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-x-8 gap-y-4 border-t border-neutral-200 p-4 text-xs lg:grid-cols-3">
-          <div>
-            <h2 className={`${heading} mb-2`}>Size</h2>
-            <table className="w-full tabular-nums">
-              <tbody>
-                {sizes.map(([label, m]) => (
-                  <tr key={label} className="border-b border-neutral-100">
-                    <th scope="row" className="py-1 text-left font-normal text-neutral-600">{label}</th>
-                    <td className="py-1 text-right font-medium">{formatUnits(mToUnits(m))} wheels</td>
-                    <td className="py-1 text-right text-neutral-500">{m.toFixed(2)} m</td>
-                    <td className="py-1 text-right text-neutral-500">{mToScaleCm(m).toFixed(1)} cm at 1:{SCALE}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div>
-            <h2 className={`${heading} mb-2`}>Test the limits</h2>
-            <button type="button" onClick={() => setSwept({ lines, r: sweep('coupe', PRESETS.coupe.params, labRanges('coupe', unitsToM), 3, lines) })} className="rounded bg-neutral-900 px-3 py-1.5 font-medium text-white hover:bg-neutral-700">
-              Test every combination
-            </button>
-            {sw && (
-              <p className="mt-2 tabular-nums text-neutral-700">
-                Still a coupe: {sw.signatureHolds} of {sw.total}. Wheels fit: {sw.wheelFits}. Fits the box: {sw.fits}.
-              </p>
-            )}
-            <p className="mt-3 text-neutral-500">
-              {UNIQUE.pass ? '✓ Not a copy' : '✗ Close to a real car'}: nearest of 8 real coupes is the {UNIQUE.nearest.name}. Their measurements are unverified estimates.
-            </p>
-          </div>
-          <div className="min-w-0">
-            <h2 className={`${heading} mb-2`}>Preset for the 3D Lab</h2>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(json).then(() => {
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 1200)
-                })
-              }}
-              className="rounded border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50"
-            >
-              {copied ? 'Copied' : 'Copy JSON'}
-            </button>
-            <pre className="mt-2 max-h-40 overflow-auto rounded bg-neutral-100 p-2 text-[10px] leading-tight">{json}</pre>
-          </div>
-        </div>
+      <section className="relative min-h-0 bg-white">
+        <CoupeDrawing g={g} base={BASE} marks={marks} show={show} anchor={anchor} onPick={pick} onNudge={nudge} />
+        <Inspections inspections={inspections} onRun={start} sizes={sizes} />
       </section>
     </div>
   )
