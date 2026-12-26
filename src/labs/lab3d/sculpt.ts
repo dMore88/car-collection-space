@@ -1,26 +1,27 @@
-// The sculpted coupe: one smooth, closed skin through the 2D Lab's 8 lines × 14 cuts.
+// The sculpted coupe: the 2D Lab's closed skin, mirrored, with the wheel openings cut
+// open and the glass and details laid on it.
 //
-// car → bodyForLab3D → lines along (through the 14 cuts) → sections across (through
-// the 8 lines, mirrored at the center) → nose and tail caps → arches cut open, with
-// lip, flare and a dark well → glass faces, details, placeholder wheels.
+// car → bodyForLab3D → skin (right half) + its mirror → flare, arches cut, lip, well
+// and inner wall → glass, pillars and details cut from the skin faces along their
+// outlines, in the view each is drawn in, both halves
+// → placeholder wheels.
 //
-// Sharpness from the data sets the tangents: 0 is a smooth curve, 1 a corner.
-// Pure: same car, same mesh. World meters: origin between the axles on the ground,
-// front +X, up +Y, right side +Z.
+// Pure: same car, same mesh. Nothing here changes or adds to the 2D shape: the skin is
+// used as given (only the arch flare moves it). World meters: origin between the axles on the ground, front +X,
+// up +Y, right side +Z.
 
 import type { Car } from '../../core'
-import { bodyForLab3D, drawCoupe, ROWS, type BodyFor3D, type TopView, type XYZ } from '../lab2d'
-import { tires } from '../lab2d/plan'
+import { bodyForLab3D, drawCoupe, type BodyFor3D, type TopView, type XYZ } from '../lab2d'
 
-/** Samples between two cuts, and between two lines. */
-const ALONG = 12
-const ACROSS = 10
-/** Rings from the end of the skin to the nose or tail tip. */
-const CAP = 8
 /** How far around an arch the flare fades out, meters. */
 const FLARE_REACH = 0.09
+/** Glass and details lie this far off the skin's faces; pillars over the glass. */
+const LIFT: Record<Material, number> = { glass: 0.0015, trim: 0.0015, frame: 0.003, clay: 0, dark: 0 }
+/** The pillar is drawn as a line in the 2D data; on the car it is a band this wide. */
+const PILLAR_WIDTH = 0.05
 
-export type Material = 'clay' | 'glass' | 'dark' | 'trim'
+export type Material = 'clay' | 'glass' | 'dark' | 'trim' | 'frame'
+export const MATERIALS: readonly Material[] = ['clay', 'glass', 'dark', 'trim', 'frame']
 export interface Group {
   material: Material
   start: number
@@ -49,8 +50,23 @@ export interface Sculpt {
   data: BodyFor3D
   /** The 2D top view of the same car, for the overlay and checks. */
   top: TopView
-  /** Build time, ms. */
+  /** Each glass pane, pillar and detail: its outline from the data and its faces in the mesh. */
+  areas: PlacedArea[]
+  /** Build time, ms, and the part of it spent in bodyForLab3D. */
   ms: number
+  msData: number
+}
+
+/** A view a shape is drawn in. */
+export type View = 'front' | 'rear' | 'side' | 'top'
+export interface PlacedArea {
+  name: string
+  /** The view it is drawn in; none for a pillar band. */
+  face?: View
+  /** Its outline on the skin, world meters. */
+  outline: XYZ[]
+  /** Its triangles, into the mesh positions. */
+  index: number[]
 }
 
 // ── Small vector helpers ────────────────────────────────────────────────
@@ -63,150 +79,62 @@ const lerp = (a: V, b: V, t: number): V => [a[0] + (b[0] - a[0]) * t, a[1] + (b[
 const len = (a: V) => Math.hypot(a[0], a[1], a[2])
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-const mix = (a: number, b: number, t: number) => a + (b - a) * t
 const smooth = (t: number) => t * t * (3 - 2 * t)
+/** Where the eye is for each view, from a point on the car: the outside of the half it is on. */
+const EYE: Record<View, (p: V) => V> = { front: () => [1, 0, 0], rear: () => [-1, 0, 0], side: (p) => [0, 0, Math.sign(p[2]) || 1], top: () => [0, 1, 0] }
 
-/**
- * A C1 curve through every point (centripetal Hermite, Bessel tangents). At a point
- * with sharp 1 each side takes its own chord, so the joint becomes a corner.
- */
-export function curve(p: readonly V[], sharp: readonly number[], steps: number): V[] {
-  const n = p.length
-  const h = p.slice(1).map((q, i) => Math.max(1e-6, Math.sqrt(len(sub(q, p[i])))))
-  const c = h.map((d, i) => scale(sub(p[i + 1], p[i]), 1 / d))
-  const m = p.map((_, i) => (i === 0 ? c[0] : i === n - 1 ? c[n - 2] : scale(add(scale(c[i - 1], h[i]), scale(c[i], h[i - 1])), 1 / (h[i - 1] + h[i]))))
-  const out: V[] = [[...p[0]]]
-  for (let i = 0; i < n - 1; i++) {
-    const t0 = lerp(m[i], c[i], sharp[i])
-    const t1 = lerp(m[i + 1], c[i], sharp[i + 1])
-    for (let k = 1; k <= steps; k++) {
-      const t = k / steps
-      const [t2, t3] = [t * t, t * t * t]
-      const [b0, b1, b2, b3] = [2 * t3 - 3 * t2 + 1, t3 - 2 * t2 + t, 3 * t2 - 2 * t3, t3 - t2]
-      out.push([0, 1, 2].map((a) => b0 * p[i][a] + b1 * h[i] * t0[a] + b2 * p[i + 1][a] + b3 * h[i] * t1[a]) as V)
+// ── Areas on the skin ───────────────────────────────────────────────────
+
+type P2 = [number, number]
+const area2 = (p: P2[]) => p.reduce((s, a, i) => s + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0) / 2
+
+/** Ear clipping: triangles of a simple polygon, as index triples. */
+function triangulate(poly: P2[]): number[] {
+  const idx = poly.map((_, i) => i)
+  if (area2(poly) < 0) idx.reverse()
+  const out: number[] = []
+  const crossAt = (a: P2, b: P2, c: P2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+  const inTri = (p: P2, a: P2, b: P2, c: P2) => crossAt(a, b, p) > 1e-12 && crossAt(b, c, p) > 1e-12 && crossAt(c, a, p) > 1e-12
+  let guard = 0
+  while (idx.length > 3 && guard++ < 10000) {
+    let cut = false
+    for (let i = 0; i < idx.length; i++) {
+      const [ia, ib, ic] = [idx[(i + idx.length - 1) % idx.length], idx[i], idx[(i + 1) % idx.length]]
+      const [a, b, c] = [poly[ia], poly[ib], poly[ic]]
+      if (crossAt(a, b, c) <= 1e-12) continue
+      if (idx.some((j) => j !== ia && j !== ib && j !== ic && inTri(poly[j], a, b, c))) continue
+      out.push(ia, ib, ic)
+      idx.splice(i, 1)
+      cut = true
+      break
     }
+    if (!cut) idx.splice(0, 1) // only a degenerate corner is left: drop it
   }
+  if (idx.length === 3) out.push(idx[0], idx[1], idx[2])
   return out
 }
 
-/** A value given per cut, read at an along sample, eased between cuts. */
-const atSample = (perCut: readonly number[], k: number) => {
-  const c = Math.min(perCut.length - 2, Math.floor(k / ALONG))
-  return mix(perCut[c], perCut[c + 1], smooth(k / ALONG - c))
-}
-
-// ── The skin ─────────────────────────────────────────────────────────────
-
-/** `half[k][j]`: k along (cut to cut), j across (roof center → floor center), right half. */
-function halfSkin(b: BodyFor3D): V[][] {
-  const rows = ROWS.map((r) => b.rows[r])
-  const lines = rows.map((r) => curve(r.points, r.sharpAlong, ALONG))
-  const mirror = ([x, y, z]: V): V => [x, y, -z]
-  return lines[0].map((_, k) => {
-    const q = lines.map((l) => l[k])
-    const s = rows.map((r) => atSample(r.sharpAcross, k))
-    // Two lines of the other half on each side, so the center has the car's own slope.
-    const chain = [mirror(q[2]), mirror(q[1]), ...q, mirror(q[6]), mirror(q[5])]
-    const sharp = [s[2], s[1], ...s, s[6], s[5]]
-    const all = curve(chain, sharp, ACROSS).slice(2 * ACROSS, 9 * ACROSS + 1)
-    all[0][2] = 0
-    all[all.length - 1][2] = 0
-    return all
-  })
-}
-
-/**
- * Rings from the last section to the tip on the center line: a shallow dome whose
- * edge leaves the section along the skin's own slope (eased by the cut's sharpness).
- */
-function cap(ring: V[], next: V[], tip: V, sharp: number[]): V[][] {
-  const n = ring.length
-  const tipSharp = sharp.reduce((a, b) => a + b, 0) / n
-  // Per point: offset from the tip across (y, z), depth to the tip (x) and the slope there.
-  const plain = ring.map((r, j): V => {
-    const [wy, wz] = [r[1] - tip[1], r[2]]
-    const a = sub(next[j], r)
-    const ayz = a[1] * a[1] + a[2] * a[2]
-    const dx = r[0] - tip[0]
-    let slope = ayz > 1e-12 ? (a[0] * (wy * a[1] + wz * a[2])) / ayz : dx
-    slope = Math.sign(dx) * Math.min(3 * Math.abs(dx) + 0.05, Math.max(0, slope * Math.sign(dx)))
-    return [wy, wz, mix(slope, dx, sharp[j])]
-  })
-  // The section's corners fade toward the tip, so they don't run into it as creases.
-  let cur = new Float64Array(n * 4)
-  plain.forEach((p, j) => cur.set([p[0], p[1], p[2], ring[j][0] - tip[0]], 4 * j))
-  let nxt = new Float64Array(n * 4)
-  for (let it = 0; it < 80; it++) {
-    for (let j = 0; j < n; j++) {
-      const [l, r] = [4 * ((j + n - 1) % n), 4 * ((j + 1) % n)]
-      for (let k = 0; k < 4; k++) nxt[4 * j + k] = 0.5 * cur[4 * j + k] + 0.25 * (cur[l + k] + cur[r + k])
-    }
-    ;[cur, nxt] = [nxt, cur]
-  }
-  const soft = Array.from({ length: n }, (_, j) => Array.from(cur.subarray(4 * j, 4 * j + 4)))
-  const out: V[][] = []
-  for (let l = 1; l < CAP; l++) {
-    const s = 1 - l / CAP
-    const w = 1 - s ** 1.5
-    out.push(
-      plain.map((p, j) => {
-        const [wy, wz, slope, dx] = [0, 1, 2, 3].map((k) => mix(k < 3 ? p[k] : ring[j][0] - tip[0], soft[j][k], w))
-        // Hermite in s: from the tip (flat when soft, straight when sharp) to the section's own slope.
-        const start = dx * tipSharp
-        const x = tip[0] + (s * s * s - 2 * s * s + s) * start + (3 * s * s - 2 * s * s * s) * dx + (s * s * s - s * s) * slope
-        return [x, tip[1] + wy * s, wz * s]
-      }),
-    )
-  }
-  return out
-}
-
-/** Finds the skin along x or z: triangles binned on the other two axes. */
-function projector(b: Builder, tris: number[], axis: 0 | 2, near: (u: number, v: number) => boolean) {
-  const [u, v] = axis === 0 ? [1, 2] : [0, 1]
-  const CELL = 0.03
-  const cells = new Map<number, number[]>()
-  const key = (i: number, j: number) => (i + 512) * 2048 + j + 512
-  const P = b.pos
-  for (let t = 0; t < tris.length; t += 3) {
-    const [a, c, d] = [3 * tris[t], 3 * tris[t + 1], 3 * tris[t + 2]]
-    if (!near((P[a + u] + P[c + u] + P[d + u]) / 3, (P[a + v] + P[c + v] + P[d + v]) / 3)) continue
-    const [A, B, C] = [b.p(tris[t]), b.p(tris[t + 1]), b.p(tris[t + 2])]
-    // Only faces that look along this axis can carry a detail seen along it.
-    const f = cross(sub(B, A), sub(C, A))
-    if (Math.abs(f[axis]) < 0.3 * len(f)) continue
-    const i0 = Math.floor(Math.min(A[u], B[u], C[u]) / CELL)
-    const i1 = Math.floor(Math.max(A[u], B[u], C[u]) / CELL)
-    const j0 = Math.floor(Math.min(A[v], B[v], C[v]) / CELL)
-    const j1 = Math.floor(Math.max(A[v], B[v], C[v]) / CELL)
-    for (let i = i0; i <= i1; i++)
-      for (let j = j0; j <= j1; j++) {
-        const k = key(i, j)
-        const list = cells.get(k)
-        if (list) list.push(t)
-        else cells.set(k, [t])
+/** The part of a convex polygon inside a triangle (Sutherland–Hodgman). */
+function clipToTriangle(poly: P2[], tri: P2[]): P2[] {
+  const t = area2(tri) < 0 ? [tri[0], tri[2], tri[1]] : tri
+  let out = poly
+  for (let e = 0; e < 3; e++) {
+    const [a, b] = [t[e], t[(e + 1) % 3]]
+    const side = (p: P2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    const next: P2[] = []
+    for (let i = 0; i < out.length; i++) {
+      const [p, q] = [out[i], out[(i + 1) % out.length]]
+      const [sp, sq] = [side(p), side(q)]
+      if (sp >= 0) next.push(p)
+      if (sp >= 0 !== sq >= 0) {
+        const k = sp / (sp - sq)
+        next.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k])
       }
-  }
-  /** The outermost skin point along `dir` (±1) through p, with its normal. */
-  return (p: V, dir: number): { p: V; n: V } | null => {
-    let best: { p: V; n: V } | null = null
-    for (const t of cells.get(key(Math.floor(p[u] / CELL), Math.floor(p[v] / CELL))) ?? []) {
-      const [ia, ib, ic] = [tris[t], tris[t + 1], tris[t + 2]]
-      const [A, B, C] = [b.p(ia), b.p(ib), b.p(ic)]
-      const d = (B[u] - A[u]) * (C[v] - A[v]) - (C[u] - A[u]) * (B[v] - A[v])
-      if (Math.abs(d) < 1e-14) continue
-      const s = ((p[u] - A[u]) * (C[v] - A[v]) - (C[u] - A[u]) * (p[v] - A[v])) / d
-      const r = ((B[u] - A[u]) * (p[v] - A[v]) - (p[u] - A[u]) * (B[v] - A[v])) / d
-      if (s < -1e-9 || r < -1e-9 || s + r > 1 + 1e-9) continue
-      const at = A[axis] + s * (B[axis] - A[axis]) + r * (C[axis] - A[axis])
-      if (best && (at - best.p[axis]) * dir <= 0) continue
-      const q: V = [...p]
-      q[axis] = at
-      const nn = add(add(scale(b.n(ia), 1 - s - r), scale(b.n(ib), s)), scale(b.n(ic), r))
-      best = { p: q, n: scale(nn, 1 / (len(nn) || 1)) }
     }
-    return best
+    out = next
+    if (out.length < 3) return []
   }
+  return out
 }
 
 // ── Building ─────────────────────────────────────────────────────────────
@@ -278,19 +206,17 @@ export function buildSculpt(car: Car): Sculpt {
   const t0 = performance.now()
   const g = drawCoupe(car)
   const data = bodyForLab3D(g)
-  const tyre = tires(car)
+  const msData = performance.now() - t0
   const mid = (data.arches.front.x + data.arches.rear.x) / 2
   const toWorldX = (x: number) => mid - x
-  const wheels: Wheel[] = (['front', 'rear'] as const).flatMap((k, i) => {
-    const t = tyre[i]
-    const a = data.arches[k]
-    return [1, -1].map((side) => ({ x: toWorldX(a.x), y: a.y, z: (side * (t.inner + t.outer)) / 2, radius: a.y, width: t.outer - t.inner }))
+  const wheels: Wheel[] = (['front', 'rear'] as const).flatMap((k) => {
+    const { center, radius, width } = data.wheels[k]
+    return [1, -1].map((side) => ({ x: toWorldX(center[0]), y: center[1], z: side * center[2], radius, width }))
   })
-  // The well's inner wall sits as far inside the tire as the arch clears it outside.
-  const arches: Arch[] = (['front', 'rear'] as const).map((k, i) => ({ ...data.arches[k], inner: tyre[i].inner - (data.arches[k].radius - data.arches[k].y) }))
+  const arches: Arch[] = [data.arches.front, data.arches.rear]
 
-  // 1 · Half skin in lab meters, flared around the arches.
-  const half = halfSkin(data)
+  // 1 · The skin as given, right half, flared around the arches.
+  const half = data.skin.points.map((col) => col.map((p) => [...p] as V))
   const K = half.length
   const J = half[0].length
   // The flare pushes skin out along its normal, only where it faces sideways, fading in
@@ -318,76 +244,32 @@ export function buildSculpt(car: Car): Sculpt {
     }),
   )
 
-  // 2 · Vertices in world meters: right half, then the left half without the center line.
+  // 2 · Vertices in world meters: right half, then the left half without the center
+  // line. The nose and tail tips, where a whole column meets in one point, are one vertex.
   const b = new Builder()
   const world = ([x, y, z]: V): V => [toWorldX(x), y, z]
   const N = 2 * (J - 1)
-  const ringIdx: number[][] = half.map((row) => {
-    const right = row.map((p) => b.add(world(p)))
-    const left = row.slice(1, J - 1).map((p) => b.add(world([p[0], p[1], -p[2]])))
+  const isTip = (col: V[]) => col.every((p) => len(sub(p, col[0])) < 1e-6)
+  const ringIdx: number[][] = half.map((col) => {
+    if (isTip(col)) {
+      const i = b.add(world(col[0]))
+      return Array<number>(N).fill(i)
+    }
+    const right = col.map((p) => b.add(world(p)))
+    const left = col.slice(1, J - 1).map((p) => b.add(world([p[0], p[1], -p[2]])))
     return [...right, ...left.reverse()]
   })
-  const halfJ = (j: number) => (j < J ? j : N - j)
 
-  // 3 · Faces, by material. Glass is read from the line names: windshield between the
-  // roof center and the roof edge from the windshield base to the roof start, the
-  // rear window from the rear roof to the rear arch end, side glass between the roof
-  // edge and the window base from the windshield base to the rear roof.
-  const cutOf = (name: string) => data.cuts.indexOf(name)
-  const [ws, rs, rr, ra] = [cutOf('windshieldBase'), cutOf('roofStart'), cutOf('rearRoof'), cutOf('rearArchEnd')]
-  // One sample of clay is left around each pane: pillars, roof rail, header and belt.
-  const isGlass = (k: number, j: number) => {
-    const c = Math.floor(k / ALONG)
-    const jj = Math.min(halfJ(j), halfJ((j + 1) % N))
-    const [row, q] = [Math.floor(jj / ACROSS), jj % ACROSS]
-    const [first, last] = [k === c * ALONG, k === (c + 1) * ALONG - 1]
-    if (row === 0 && q < ACROSS - 1) return (c >= ws && c < rs && !(c === ws && first) && !(c === rs - 1 && last)) || (c >= rr && c < ra && !(c === rr && first) && !(c === ra - 1 && last))
-    if (row === 1 && q > 0 && q < ACROSS - 1) return c >= ws && c < rr && k > ws * ALONG + 1 && k < rr * ALONG - 2
-    return false
-  }
+  // 3 · Faces. A quad that meets a tip is one triangle.
   const tris: number[] = []
-  const glass: boolean[] = [] // per face
   for (let k = 0; k < K - 1; k++)
     for (let j = 0; j < N; j++) {
       const j1 = (j + 1) % N
       const [a, c, d, e] = [ringIdx[k][j], ringIdx[k + 1][j], ringIdx[k + 1][j1], ringIdx[k][j1]]
-      const g = isGlass(k, j)
-      glass.push(g, g)
-      tris.push(a, c, d, a, d, e)
+      if (a === e) tris.push(a, c, d)
+      else if (c === d) tris.push(a, c, e)
+      else tris.push(a, c, d, a, d, e)
     }
-  // Caps.
-  const ends = [
-    { k: 0, next: 1, tip: data.tips.nose, cut: 0 },
-    { k: K - 1, next: K - 2, tip: data.tips.tail, cut: data.cuts.length - 1 },
-  ]
-  for (const end of ends) {
-    const ring = ringIdx[end.k].map((_, j) => {
-      const p = half[end.k][halfJ(j)]
-      return j < J ? p : ([p[0], p[1], -p[2]] as V)
-    })
-    const next = ringIdx[end.next].map((_, j) => {
-      const p = half[end.next][halfJ(j)]
-      return j < J ? p : ([p[0], p[1], -p[2]] as V)
-    })
-    const sharp = ring.map((_, j) => {
-      const r = Math.min(ROWS.length - 1, halfJ(j) / ACROSS)
-      const r0 = Math.floor(r)
-      const r1 = Math.min(ROWS.length - 1, r0 + 1)
-      return mix(data.rows[ROWS[r0]].sharpAlong[end.cut], data.rows[ROWS[r1]].sharpAlong[end.cut], r - r0)
-    })
-    const rings = [ringIdx[end.k], ...cap(ring, next, end.tip, sharp).map((r) => r.map((p) => b.add(world(p))))]
-    const tip = b.add(world(end.tip))
-    const flip = end.k !== 0
-    for (let l = 0; l < rings.length; l++)
-      for (let j = 0; j < N; j++) {
-        const j1 = (j + 1) % N
-        const quad = l + 1 < rings.length ? [rings[l][j], rings[l][j1], rings[l + 1][j1], rings[l + 1][j]] : null
-        if (quad) {
-          const [a, c, d, e] = quad
-          tris.push(...(flip ? [a, d, c, a, e, d] : [a, c, d, a, d, e]))
-        } else tris.push(...(flip ? [rings[l][j], tip, rings[l][j1]] : [rings[l][j], rings[l][j1], tip]))
-      }
-  }
   // Outward faces.
   if (volume(b, tris) < 0) for (let t = 0; t < tris.length; t += 3) [tris[t + 1], tris[t + 2]] = [tris[t + 2], tris[t + 1]]
   smoothNormals(b, tris)
@@ -395,10 +277,17 @@ export function buildSculpt(car: Car): Sculpt {
 
   // 4 · Cut the arches open. Inside = within the arch circle (side view) and outside
   // the well's inner wall. Cut points on the circle are kept for the well.
-  const out: Record<Material, number[]> = { clay: [], glass: [], dark: [], trim: [] }
+  const out: Record<Material, number[]> = { clay: [], glass: [], dark: [], trim: [], frame: [] }
   const rims: { a: number; th: number; z: number }[] = []
   // How far inside an arch each skin point is (> 0 inside), and which arch.
   const count = b.pos.length / 3
+  // Below the sill line the opening runs straight down to the floor, as on a real car:
+  // a circle there would leave the rocker sticking out in thin blades.
+  const sillRow = data.skin.rows.sill
+  const straight = arches.map((a) => {
+    const ends = [a.x - a.radius, a.x + a.radius].map((x) => half.reduce((m, col) => (Math.abs(col[sillRow][0] - x) < Math.abs(m[0] - x) ? col[sillRow] : m), half[0][sillRow]))
+    return Math.max(...ends.map((p) => p[1]))
+  })
   const depth = new Float64Array(count)
   const which = new Uint8Array(count)
   for (let i = 0; i < count; i++) {
@@ -406,11 +295,18 @@ export function buildSculpt(car: Car): Sculpt {
     depth[i] = -Infinity
     arches.forEach((a, k) => {
       const dx = toWorldX(a.x) - x
-      const v = Math.min((a.radius * a.radius - dx * dx - (y - a.y) ** 2) / (2 * a.radius), z - a.inner)
+      const dy = Math.max(y, straight[k]) - a.y
+      const v = Math.min((a.radius * a.radius - dx * dx - dy * dy) / (2 * a.radius), z - a.inner)
       if (v > depth[i]) [depth[i], which[i]] = [v, k]
     })
   }
   const val = (i: number) => ({ v: depth[i], arch: which[i] })
+  // The floor under each arch: the well's lip, liner and wall stop there.
+  const floor = arches.map((a) => {
+    let y = Infinity
+    for (let i = 0; i < count; i++) if (Math.abs(b.pos[3 * i] - toWorldX(a.x)) < a.radius && Math.abs(b.pos[3 * i + 2]) > a.inner) y = Math.min(y, b.pos[3 * i + 1])
+    return y
+  })
   const cutVert = (i: number, j: number) => {
     const [vi, vj] = [val(i), val(j)]
     const t = vi.v / (vi.v - vj.v)
@@ -419,9 +315,16 @@ export function buildSculpt(car: Car): Sculpt {
     const arch = vi.v > vj.v ? vi.arch : vj.arch
     const a = arches[arch]
     const ax = toWorldX(a.x)
-    const onCircle = Math.abs(p[2]) - a.inner > 0.003
+    const d = Math.hypot(p[0] - ax, p[1] - a.y) || 1
+    const side = Math.abs(p[2]) - a.inner > 0.003
+    // Below the sill line the cut edge is straight: only x goes onto the opening's edge.
+    if (side && p[1] < straight[arch]) {
+      const dy = straight[arch] - a.y
+      p[0] = ax + Math.sign(p[0] - ax) * Math.sqrt(Math.max(0, a.radius * a.radius - dy * dy))
+    }
+    // A cut on the arch's circle goes onto it.
+    const onCircle = side && p[1] >= straight[arch]
     if (onCircle) {
-      const d = Math.hypot(p[0] - ax, p[1] - a.y) || 1
       p[0] = ax + ((p[0] - ax) * a.radius) / d
       p[1] = a.y + ((p[1] - a.y) * a.radius) / d
       let th = Math.atan2(p[1] - a.y, ax - p[0])
@@ -431,7 +334,7 @@ export function buildSculpt(car: Car): Sculpt {
     return b.add(p, scale(n, 1 / (len(n) || 1)))
   }
   for (let t = 0; t < tris.length; t += 3) {
-    const list = glass[t / 3] ? out.glass : out.clay
+    const list = out.clay
     if (depth[tris[t]] <= 0 && depth[tris[t + 1]] <= 0 && depth[tris[t + 2]] <= 0) {
       list.push(tris[t], tris[t + 1], tris[t + 2])
       continue
@@ -478,79 +381,130 @@ export function buildSculpt(car: Car): Sculpt {
       }
       strip((s) => s.z, (s) => Math.max(a.inner, s.z - a.lip), out.clay)
       strip((s) => Math.max(a.inner, s.z - a.lip), () => a.inner, out.dark)
-      // Inner wall: the circle above the floor, at the well's inner side.
+      // Inner wall: the whole circle down to the floor, at the well's inner side, so the
+      // floor's edge never shows below it.
       const wallN: V = [0, 0, side]
       const c = b.add([ax, a.y, side * a.inner], wallN)
-      const arc = filled.map((s) => b.add(at(s.th, a.inner), wallN))
+      const th0 = Math.asin(Math.max(-1, Math.min(1, (floor[ai] - a.y) / a.radius)))
+      const WALL = 48
+      const arc = Array.from({ length: WALL + 1 }, (_, i) => b.add(at(th0 + ((Math.PI - 2 * th0) * i) / WALL, a.inner), wallN))
       for (let i = 0; i + 1 < arc.length; i++) face(b, out.dark, [c, arc[i], arc[i + 1]], wallN)
       face(b, out.dark, [c, arc[arc.length - 1], arc[0]], wallN)
     }
   })
 
-  // 6 · Details as thin areas laid on this skin (the 2D points sit on the 2D Lab's
-  // own skin, a little off this one), seen along the axis they face, both halves.
-  const center: V = [0, 0.5, 0]
-  // Boxes around every detail, both halves, so the search only sorts the faces near them.
-  const boxes = Object.values(data.details).flatMap((d) =>
-    [1, -1].map((side) => {
-      const w = d.points.map(([x, y, z]) => world([x, y, side * z]))
-      const lo = [0, 1, 2].map((k) => Math.min(...w.map((p) => p[k])) - 0.15)
-      const hi = [0, 1, 2].map((k) => Math.max(...w.map((p) => p[k])) + 0.15)
-      if (d.open) [lo[2], hi[2]] = [-hi[2], hi[2]]
-      return { lo, hi }
-    }),
-  )
-  const near = (u: number, v: number) => {
-    const [lu, hu, lv, hv] = [Math.min(...boxes.map((x) => x.lo[u])), Math.max(...boxes.map((x) => x.hi[u])), Math.min(...boxes.map((x) => x.lo[v])), Math.max(...boxes.map((x) => x.hi[v]))]
-    return (a: number, c: number) => a >= lu && a <= hu && c >= lv && c <= hv && boxes.some((x) => a >= x.lo[u] && a <= x.hi[u] && c >= x.lo[v] && c <= x.hi[v])
+  // 6 · Glass, pillars and details. Every outline lies on the skin. Each is seen in the
+  // view it is drawn in, and the skin faces under it are cut along it there, so its
+  // edges are the drawn ones and the pieces lie on the skin's own faces. The pillars are
+  // lines, drawn as even bands seen along the skin's own normal.
+  const { windshield, sideWindow, rearWindow, pillar } = data.glass
+  const mirror = (p: V): V => [p[0], p[1], -p[2]]
+  /** Both halves, in world meters: an open outline is closed by its mirror. */
+  const halves = (points: V[], open: boolean): V[][] =>
+    open ? [[...points, ...points.slice().reverse().map(mirror)].map(world)] : [points.map(world), points.map((p) => world(mirror(p)))]
+  type Area = { name: string; outline: V[]; material: Material; face?: View; line?: true }
+  const areas: Area[] = [
+    ...halves(windshield, true).map((outline) => ({ name: 'windshield', outline, material: 'glass' as const, face: 'top' as const })),
+    ...halves(rearWindow, true).map((outline) => ({ name: 'rearWindow', outline, material: 'glass' as const, face: 'top' as const })),
+    ...halves(sideWindow, false).map((outline) => ({ name: 'sideWindow', outline, material: 'glass' as const, face: 'side' as const })),
+    // The windshield's side edge is also the side window's front edge: the A-pillar.
+    ...[pillar, windshieldSide(windshield)].flatMap((l, k) => halves(l, false).map((outline) => ({ name: k ? 'aPillar' : 'bPillar', outline, line: true as const, material: 'frame' as const }))),
+    ...Object.entries(data.details).flatMap(([name, d]) => halves(d.points, d.open).map((outline) => ({ name, outline, material: 'trim' as const, face: d.face }))),
+  ]
+  const placed: PlacedArea[] = []
+  const P = b.pos
+  const nearest = (p: V) => {
+    let [best, at] = [Infinity, 0]
+    for (let i = 0; i < count; i++) {
+      const d = (P[3 * i] - p[0]) ** 2 + (P[3 * i + 1] - p[1]) ** 2 + (P[3 * i + 2] - p[2]) ** 2
+      if (d < best) [best, at] = [d, i]
+    }
+    return at
   }
-  const along = { 0: projector(b, tris, 0, near(1, 2)), 2: projector(b, tris, 2, near(0, 1)) }
-  const SPLIT = 6
-  for (const d of Object.values(data.details)) {
-    for (const side of [1, -1]) {
-      if (d.open && side === -1) continue
-      const pts = d.open ? [...d.points, ...d.points.slice().reverse().map(([x, y, z]) => [x, y, -z] as V)] : d.points.map(([x, y, z]) => [x, y, side * z] as V)
-      const w = pts.map(world)
-      let n: V = [0, 0, 0]
-      for (let i = 0; i < w.length; i++) n = add(n, cross(w[i], w[(i + 1) % w.length]))
-      const mean = scale(w.reduce(add, [0, 0, 0] as V), 1 / w.length)
-      if (dot(n, sub(mean, center)) < 0) n = scale(n, -1)
-      const axis = Math.abs(n[0]) > Math.abs(n[2]) ? 0 : 2
-      const dir = Math.sign(n[axis])
-      const lay = (p: V) => {
-        const hit = along[axis](p, dir)
-        if (!hit) return b.add(p, scale(n, 1 / (len(n) || 1)))
-        return b.add(add(hit.p, scale(hit.n, 0.003)), hit.n)
+  for (const ar of areas) {
+    // The view: the one it is drawn in, looking at the half it is on; a band, along the skin.
+    const mean = scale(ar.outline.reduce(add), 1 / ar.outline.length)
+    const d = ar.face ? EYE[ar.face](mean) : ar.outline.map((p) => b.n(nearest(p))).reduce(add)
+    const w = scale(d, 1 / (len(d) || 1))
+    const mine: number[] = []
+    const e1 = cross(Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], w)
+    const eu = scale(e1, 1 / len(e1))
+    const ev = cross(w, eu)
+    const flatOf = (p: V): P2 => [dot(p, eu), dot(p, ev)]
+    const flat = ar.line ? bandFlat(ar.outline.map(flatOf), PILLAR_WIDTH) : ar.outline.map(flatOf)
+    // The outline split once into triangles.
+    const cut = triangulate(flat)
+    const shape: P2[][] = []
+    for (let k = 0; k < cut.length; k += 3) shape.push([flat[cut[k]], flat[cut[k + 1]], flat[cut[k + 2]]])
+    const [lu, hu] = [Math.min(...flat.map((q) => q[0])), Math.max(...flat.map((q) => q[0]))]
+    const [lv, hv] = [Math.min(...flat.map((q) => q[1])), Math.max(...flat.map((q) => q[1]))]
+    // Only the skin from the outline's own depth toward the eye: the far side and the floor never count.
+    const near = Math.min(...ar.outline.map((p) => dot(p, w))) - PILLAR_WIDTH
+    for (let t = 0; t < tris.length; t += 3) {
+      const ids = [tris[t], tris[t + 1], tris[t + 2]]
+      if (ids.every((i) => P[3 * i] * w[0] + P[3 * i + 1] * w[1] + P[3 * i + 2] * w[2] < near)) continue
+      if (ids.some((i) => depth[i] > 0)) continue // in a wheel opening
+      const P3 = ids.map((i) => b.p(i))
+      const f = cross(sub(P3[1], P3[0]), sub(P3[2], P3[0]))
+      if (dot(f, w) <= 1e-9 * len(f)) continue // faces away from the view
+      const T = P3.map(flatOf)
+      if (T.every((q) => q[0] < lu) || T.every((q) => q[0] > hu) || T.every((q) => q[1] < lv) || T.every((q) => q[1] > hv)) continue
+      const det = (T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (T[1][1] - T[0][1])
+      if (Math.abs(det) < 1e-14) continue
+      const N3 = ids.map((i) => b.n(i))
+      // A face where the skin folds back (against its own smooth normals) carries nothing:
+      // a pane laid there would turn over with it. The clay below still shows the fold.
+      if (dot(f, add(add(N3[0], N3[1]), N3[2])) <= 0) continue
+      const lay = (q: P2) => {
+        const s1 = ((q[0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (q[1] - T[0][1])) / det
+        const s2 = ((T[1][0] - T[0][0]) * (q[1] - T[0][1]) - (q[0] - T[0][0]) * (T[1][1] - T[0][1])) / det
+        const k = [1 - s1 - s2, s1, s2]
+        const p = add(add(scale(P3[0], k[0]), scale(P3[1], k[1])), scale(P3[2], k[2]))
+        const n = add(add(scale(N3[0], k[0]), scale(N3[1], k[1])), scale(N3[2], k[2]))
+        // Lifted along the smooth normal: pieces on neighbouring faces meet without a crack.
+        const nn = scale(n, 1 / (len(n) || 1))
+        return b.add(add(p, scale(nn, LIFT[ar.material])), nn)
       }
-      // Fan from the middle, each slice split into small triangles that follow the skin.
-      for (let i = 0; i < w.length; i++) {
-        const [A, B] = [w[i], w[(i + 1) % w.length]]
-        const grid: number[][] = []
-        for (let r = 0; r <= SPLIT; r++) {
-          grid.push([])
-          for (let c = 0; c <= SPLIT - r; c++) grid[r].push(lay(add(add(scale(mean, 1 - (r + c) / SPLIT), scale(A, r / SPLIT)), scale(B, c / SPLIT))))
+      // The part of this face inside the outline: the face against each of the outline's
+      // own triangles, two convex shapes, so every piece is exact and convex. Each piece
+      // is mapped back onto the face's own plane.
+      for (const O of shape) {
+        if (Math.max(...O.map((q) => q[0])) < Math.min(...T.map((q) => q[0])) || Math.min(...O.map((q) => q[0])) > Math.max(...T.map((q) => q[0]))) continue
+        if (Math.max(...O.map((q) => q[1])) < Math.min(...T.map((q) => q[1])) || Math.min(...O.map((q) => q[1])) > Math.max(...T.map((q) => q[1]))) continue
+        const piece = clipToTriangle(O, T)
+        if (piece.length < 3) continue
+        const vid = piece.map(lay)
+        for (let k = 1; k + 1 < vid.length; k++) {
+          const [i0, i1, i2] = [vid[0], vid[k], vid[k + 1]]
+          // Wound like the skin face. Its own corners' shading normals must agree once it is
+          // lifted: on a fold, or on a sliver smaller than the lift, they don't, and it is
+          // left out (the clay under it still shows).
+          const n = cross(sub(b.p(i1), b.p(i0)), sub(b.p(i2), b.p(i0)))
+          // Slivers under 0.1 mm² are left out: far too small to see, and too thin to keep
+          // their winding once the mesh is stored in 32-bit floats.
+          if (len(n) / 2 < 1e-7) continue
+          const flip = dot(n, f) < 0
+          if (dot(flip ? scale(n, -1) : n, add(add(b.n(i0), b.n(i1)), b.n(i2))) <= 0) continue
+          const face3 = flip ? [i0, i2, i1] : [i0, i1, i2]
+          out[ar.material].push(...face3)
+          mine.push(...face3)
         }
-        for (let r = 0; r < SPLIT; r++)
-          for (let c = 0; c < SPLIT - r; c++) {
-            const lay3 = (q: number[]) => face(b, out.trim, q, q.map((i) => b.n(i)).reduce(add))
-            lay3([grid[r][c], grid[r + 1][c], grid[r][c + 1]])
-            if (c + 1 < SPLIT - r) lay3([grid[r + 1][c], grid[r + 1][c + 1], grid[r][c + 1]])
-          }
       }
     }
+    placed.push({ name: ar.name, face: ar.face, outline: ar.outline, index: mine })
   }
 
   // 7 · One buffer, one group per material.
   const groups: Group[] = []
   const index = new Uint32Array(Object.values(out).reduce((n, l) => n + l.length, 0))
   let at = 0
-  for (const material of ['clay', 'glass', 'dark', 'trim'] as const) {
+  for (const material of MATERIALS) {
     groups.push({ material, start: at, count: out[material].length })
     index.set(out[material], at)
     at += out[material].length
   }
   const mesh: Mesh = { positions: new Float32Array(b.pos), normals: new Float32Array(b.nor), index, groups }
-  return { mesh, skin, wheels, toWorldX, data, top: g.top, ms: performance.now() - t0 }
+  return { mesh, skin, wheels, toWorldX, data, top: g.top, areas: placed, ms: performance.now() - t0, msData }
 }
 
 /** Adds a polygon fan, each face wound to look along `want`; edge-on slivers are left out. */
@@ -562,3 +516,30 @@ function face(b: Builder, list: number[], poly: number[], want: V) {
     list.push(...(d < 0 ? [poly[0], poly[i + 1], poly[i]] : [poly[0], poly[i], poly[i + 1]]))
   }
 }
+
+/** A line as a band `width` wide around it, closed, in a flat view. */
+function bandFlat(points: P2[], width: number): P2[] {
+  const h = width / 2
+  // Each end runs on by half the width, so the band covers the corners of the panes it parts.
+  const on = (a: P2, b: P2): P2 => {
+    const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1
+    return [a[0] + ((a[0] - b[0]) * h) / l, a[1] + ((a[1] - b[1]) * h) / l]
+  }
+  const line = [on(points[0], points[1]), ...points, on(points[points.length - 1], points[points.length - 2])]
+  const side = (k: number): P2[] =>
+    line.map((p, i) => {
+      const [a, c] = [line[Math.max(0, i - 1)], line[Math.min(line.length - 1, i + 1)]]
+      const [dx, dy] = [c[0] - a[0], c[1] - a[1]]
+      const l = Math.hypot(dx, dy) || 1
+      return [p[0] + (k * h * dy) / l, p[1] - (k * h * dx) / l]
+    })
+  return [...side(1), ...side(-1).reverse()]
+}
+
+/** The windshield's side edge, from its outer base corner (widest) up to its top corner (farthest back). */
+function windshieldSide(w: V[]): V[] {
+  const corner = w.reduce((m, p, i) => (p[2] > w[m][2] ? i : m), 0)
+  const top = w.reduce((m, p, i) => (p[0] > w[m][0] ? i : m), 0)
+  return w.slice(Math.min(corner, top), Math.max(corner, top) + 1)
+}
+

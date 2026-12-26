@@ -74,7 +74,7 @@ type LabState = {
 export const useLab = create<LabState>((set) => ({
   model: 'drawn',
   view: '3/4 front',
-  overlay: true,
+  overlay: false,
   setModel: (model) => set({ model }),
   setView: (view) => set({ view }),
   toggleOverlay: () => set((s) => ({ overlay: !s.overlay })),
