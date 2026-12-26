@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { COUPE_UNITS, DEFAULT_LINES, DEFAULT_TOP, coupeCar, coupeViews, paramsFromUnits, type CoupeParams, type HalfPoint, type Lines, type Top, type TopPoint } from '../lab2d'
 import { COUPE_RANGE, settle } from '../lab2d/coupe'
 import { buildSculpt, type Sculpt } from './sculpt'
+import { buildShape } from './shape'
 
 // The sculpted coupe against its own 2D drawing, and against odd cars.
 
@@ -273,4 +274,49 @@ describe('20 varied cars', () => {
       expect(r.outline).toBeLessThanOrEqual(1)
     }
   }, 60_000)
+})
+
+describe('bare shape (rebuild step 1)', () => {
+  const params = paramsFromUnits(COUPE_UNITS)
+  const s = buildShape(coupeCar(params))
+  test('default coupe: closed, outward, nothing flipped, near the drawing', () => {
+    const k = solid(s)
+    const g = gaps(s, params)
+    console.log('bare shape, gap to the drawing (cm):', g, '· build', s.ms.toFixed(0), 'ms')
+    expect(k.open).toBe(0)
+    expect(k.twice).toBe(0)
+    expect(k.volume).toBeGreaterThan(0)
+    expect(flipped(s)).toBe(0)
+    expect(finite(s)).toBe(true)
+    expect(wellBelowFloor(s)).toBeLessThanOrEqual(0.01)
+    // Looks first in this step: about 3 cm from the drawing is fine. Measured side 3.4
+    // (tail top step) · top 3.2 · front 4.3 cm (the roof's crown, a little narrower).
+    expect(Math.max(g.side, g.top)).toBeLessThanOrEqual(3.5)
+    expect(g.envelope).toBeLessThanOrEqual(4.5)
+    console.log('bare shape build', s.ms.toFixed(0), 'ms, of which', s.msData.toFixed(0), 'ms reading the 2D data')
+  })
+  test('10 varied cars build closed and finite, folding only where their drawing does', () => {
+    let seed = 11
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+    const pick = (min: number, max: number, step: number) => Math.round((min + rnd() * (max - min)) / step) * step
+    const rows = Array.from({ length: 10 }, (_, i) => {
+      const u = Object.fromEntries(Object.entries(COUPE_RANGE).map(([k, r]) => [k, pick(r.min, r.max, r.step)])) as Record<keyof CoupeParams, number>
+      const lines = Object.fromEntries(Object.keys(DEFAULT_LINES).map((k) => [k, pick(0, 10, 1)])) as Lines
+      const top = Object.fromEntries(Object.keys(DEFAULT_TOP).map((k) => [k, pick(0, 10, 1)])) as Top
+      const p = paramsFromUnits(settle(u))
+      const v = buildShape(coupeCar(p, lines, top))
+      const k = solid(v)
+      const g = gaps(v, p, lines)
+      return { i, ms: Math.round(v.ms), side: g.side, top: g.top, front: g.front, rear: g.rear, open: k.open, twice: k.twice, flipped: flipped(v), backwards: backwards(v), ok: finite(v) && k.volume > 0 }
+    })
+    console.table(rows)
+    for (const r of rows) {
+      expect(r.ok).toBe(true)
+      expect(r.open).toBe(0)
+      expect(r.twice).toBe(0)
+      // Faces turn over only on a car whose drawn lines run backwards between two cuts
+      // (an overhang the cage follows), never on its own.
+      if (r.flipped) expect(r.backwards).not.toBe('')
+    }
+  }, 30_000)
 })

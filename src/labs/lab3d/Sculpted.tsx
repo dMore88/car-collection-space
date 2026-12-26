@@ -13,10 +13,12 @@ const LOOK: Record<Material, THREE.Material> = {
   trim: new THREE.MeshStandardMaterial({ color: '#8f897f', roughness: 0.4, ...lifted(-2) }),
   frame: new THREE.MeshStandardMaterial({ color: '#d8d2c8', roughness: 0.32, ...lifted(-4) }),
 }
+/** The bare shape's clay: dark and glossy, so the strip lights draw the panels and break at the creases. */
+const STUDIO_CLAY = new THREE.MeshPhysicalMaterial({ color: '#6d6a66', roughness: 0.35, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.4 })
 const TIRE = new THREE.MeshStandardMaterial({ color: '#222326', roughness: 0.85 })
 
 /** The coupe in clay: glass dark grey, wheel wells black, plain dark wheels. */
-export function SculptMesh({ sculpt }: { sculpt: Sculpt }) {
+export function SculptMesh({ sculpt, studio = false }: { sculpt: Sculpt; studio?: boolean }) {
   const geo = useMemo(() => {
     const { positions, normals, index, groups } = sculpt.mesh
     const g = new THREE.BufferGeometry()
@@ -27,7 +29,7 @@ export function SculptMesh({ sculpt }: { sculpt: Sculpt }) {
     return g
   }, [sculpt])
   useEffect(() => () => geo.dispose(), [geo])
-  const materials = useMemo(() => MATERIALS.map((m) => LOOK[m]), [])
+  const materials = useMemo(() => MATERIALS.map((m) => (studio && m === 'clay' ? STUDIO_CLAY : LOOK[m])), [studio])
   return (
     <group>
       <mesh geometry={geo} material={materials} castShadow receiveShadow />

@@ -4,7 +4,7 @@ import { BOX_MAX_M, mToScaleCm, mToUnits, UNIT_M, WHEEL_PRESETS_M } from '../../
 import type { ParamKey } from './params'
 import { PARAM_DEFS, PARAM_KEYS, RENDER_STYLES, useLab, VIEWS } from './params'
 import { STYLE_LABELS } from './materials'
-import { defaultSculpt } from './sculptDefault'
+import { defaultSculpt, defaultShape } from './sculptDefault'
 
 // Lab rims: the 3 presets plus 15" (= UNIT_M) for reference.
 const RIMS = { ...WHEEL_PRESETS_M, 15: UNIT_M }
@@ -32,7 +32,7 @@ export function Panel() {
   return (
     <aside className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l border-neutral-200 bg-white p-4 text-sm">
       <ModelBar />
-      {model === 'drawn' ? (
+      {model !== 'standin' ? (
         <DrawnInfo />
       ) : (
         <>
@@ -207,7 +207,10 @@ function ModelBar() {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Model</h2>
-      <div className="grid grid-cols-2 gap-1">
+      <div className="grid grid-cols-3 gap-1">
+        <button onClick={() => setModel('shape')} className={chip(model === 'shape')}>
+          Bare shape
+        </button>
         <button onClick={() => setModel('drawn')} className={chip(model === 'drawn')}>
           Drawn coupe
         </button>
@@ -223,7 +226,7 @@ function ModelBar() {
           </button>
         ))}
       </div>
-      {model === 'drawn' && (
+      {model !== 'standin' && (
         <label className="flex items-center gap-1 text-xs text-neutral-600">
           <input type="checkbox" checked={overlay} onChange={toggleOverlay} /> Show 2D drawing over the car
         </label>
@@ -233,15 +236,22 @@ function ModelBar() {
 }
 
 function DrawnInfo() {
-  const { showBox, toggleBox } = useLab()
-  const { sculpt, views } = defaultSculpt()
+  const { showBox, toggleBox, model } = useLab()
+  const { sculpt, views } = model === 'shape' ? defaultShape() : defaultSculpt()
   const { length, width, height } = views.hardpoints
   return (
     <section className="rounded bg-neutral-50 p-2 text-xs text-neutral-600">
-      <p>
-        The 2D Lab's default coupe, sculpted from its 8 lines × 14 cuts, in clay. Wheels are placeholders. Glass, lamps and
-        grille are flat areas.
-      </p>
+      {model === 'shape' ? (
+        <p>
+          The 2D Lab's default coupe as a bare shape: a coarse cage from its 8 lines × 14 cuts, smoothed with the sharp
+          lines kept as creases. Plain clay, no glass, lamps or grille yet. Wheels are placeholders.
+        </p>
+      ) : (
+        <p>
+          The 2D Lab's default coupe, sculpted from its 8 lines × 14 cuts, in clay. Wheels are placeholders. Glass, lamps and
+          grille are flat areas.
+        </p>
+      )}
       <p className="mt-2 tabular-nums">
         {m2(length)} × {m2(width)} × {m2(height)} m · {cm1(length)} × {cm1(width)} cm at 1:64
       </p>
