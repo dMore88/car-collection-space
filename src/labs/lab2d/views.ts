@@ -60,6 +60,9 @@ export const pt = (p: Point) => `${n(p.x)},${n(-p.y)}`
 export const mapPath = (d: string, fx: (x: number, y: number) => number, fy: (y: number) => number) =>
   d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_, x: string, y: string) => `${n(fx(Number(x), Number(y)))},${n(-fy(Number(y)))}`)
 
+/** The outline over the car, from the front chin to the rear one. */
+export const curvesOf = (g: CoupeGeometry) => g.outline.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')
+
 /** Side view: the closed body path, and what its sill and arches are drawn from. */
 export function sidePath(g: CoupeGeometry) {
   const h = g.hardpoints
@@ -71,8 +74,7 @@ export function sidePath(g: CoupeGeometry) {
   const last = g.outline[g.outline.length - 1].p1
   const at = (x: number): Point => ({ x, y: gc })
   const arc = (x: number) => `A ${n(R)} ${n(R)} 0 ${r > gc ? 1 : 0} 0 ${pt(at(x - dx))}`
-  const curves = g.outline.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')
-  const body = `M ${pt(first)} ${curves} L ${pt(at(h.rearAxleX + dx))} ${arc(h.rearAxleX)} L ${pt(at(h.frontAxleX + dx))} ${arc(h.frontAxleX)} Z`
+  const body = `M ${pt(first)} ${curvesOf(g)} L ${pt(at(h.rearAxleX + dx))} ${arc(h.rearAxleX)} L ${pt(at(h.frontAxleX + dx))} ${arc(h.frontAxleX)} Z`
   return { body, r, R, dx, first, last, at, arc }
 }
 
@@ -146,7 +148,19 @@ function clip(pts: Point[], level: number, above: boolean): Point[] {
 
 const PROFILE_STEPS = 240
 
-function profile(outline: Point[], axles: number[], r: number, R: number): ProfilePoint[] {
+/** The highest place of a line at one x. */
+function heightAt(line: Point[], x: number): number | undefined {
+  let y: number | undefined
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]]
+    if (x < Math.min(a.x, b.x) || x > Math.max(a.x, b.x)) continue
+    y = Math.max(y ?? -Infinity, a.x === b.x ? Math.max(a.y, b.y) : a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x))
+  }
+  return y
+}
+
+/** `over` is the line over the car, without the arches: big wheels under a low hood can reach past it, and they are not the body's top. */
+function profile(outline: Point[], axles: number[], r: number, R: number, over: Point[]): ProfilePoint[] {
   const xs = outline.map((p) => p.x)
   const [x0, x1] = [Math.min(...xs), Math.max(...xs)]
   return Array.from({ length: PROFILE_STEPS + 1 }, (_, k) => {
@@ -159,6 +173,10 @@ function profile(outline: Point[], axles: number[], r: number, R: number): Profi
       top = Math.max(top, ...ys)
       bottom = Math.min(bottom, ...ys)
     })
+    if (axles.some((c) => Math.abs(x - c) < R)) {
+      const roof = heightAt(over, x)
+      if (roof !== undefined) top = Math.min(top, roof)
+    }
     // The arch is wider than its opening, so near its edges the lowest crossing is the sill tip.
     for (const c of axles) if (Math.abs(x - c) < R) bottom = Math.min(top, Math.max(bottom, r + Math.sqrt(R * R - (x - c) ** 2)))
     return { x, top, bottom }
@@ -169,12 +187,13 @@ function profile(outline: Point[], axles: number[], r: number, R: number): Profi
 export function coupeViews(params: CoupeParams, lines: Lines = DEFAULT_LINES): CoupeViews {
   const g = buildCoupe(params, lines)
   const h = g.hardpoints
-  const { body, r, R } = sidePath(g)
+  const { body, r, R, first } = sidePath(g)
   const belt = h.beltline
   const axles = { front: h.frontAxleX, rear: h.rearAxleX }
 
   const side = flatten(body)
-  const shape = (outline: Point[], arches: number[]): SideShape => ({ outline, profile: profile(outline, arches, r, R) })
+  const over = flatten(`M ${pt(first)} ${curvesOf(g)}`)
+  const shape = (outline: Point[], arches: number[]): SideShape => ({ outline, profile: profile(outline, arches, r, R, over) })
   const half = (art: EndArt): Split<HalfPoint[]> => {
     const full = flatten(endPath(g, art))
     const zy = (pts: Point[]) => pts.map((p): HalfPoint => ({ z: p.x, y: p.y }))
