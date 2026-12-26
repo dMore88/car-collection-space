@@ -5,7 +5,7 @@ import { END_STEPS, fittedSkin } from './fit'
 import { DEFAULT_TOP } from './plan'
 import { bodyForLab3D } from './surface'
 import { FRONT, REAR } from './endViews'
-import { endPath, flatten, pt, sidePath } from './views'
+import { curvesOf, endPath, flatten, pt, sidePath } from './views'
 
 type Flat = [number, number]
 const STEP = 0.01
@@ -58,15 +58,21 @@ function gap(have: Map<number, number>, line: Flat[], from: number, to: number, 
   return { cm: Math.round(worst * 1000) / 10, where: Math.round(where * 100) / 100 }
 }
 
-/** Largest gap between the skin and each drawing, in centimeters. */
-function gaps(g: CoupeGeometry, skin = fittedSkin(g)) {
+/** The side outline and the edge from above. The side without the wheel arches: on a low hood they cut through it. */
+function drawn(g: CoupeGeometry) {
   const { first, last, at, dx } = sidePath(g)
   const h = g.hardpoints
-  // The side outline without the wheel arches: on a low hood they cut through it.
-  const over = flatten(`M ${pt(first)} ${g.outline.map((b) => `C ${pt(b.c1)} ${pt(b.c2)} ${pt(b.p1)}`).join(' ')}`).map((p): Flat => [p.x, p.y])
+  const over = flatten(`M ${pt(first)} ${curvesOf(g)}`).map((p): Flat => [p.x, p.y])
   const under: Flat[] = [first, at(h.frontAxleX - dx), at(h.rearAxleX + dx), last].map((p) => [p.x, p.y])
-  const side = [...over, ...under.slice(0, -1).reverse()]
-  const top = g.top.body.map((p): Flat => [p.x, p.z])
+  return { over, side: [...over, ...under.slice(0, -1).reverse()], top: g.top.body.map((p): Flat => [p.x, p.z]) }
+}
+
+/** Largest gap between the skin and each drawing, in centimeters. */
+function gaps(g: CoupeGeometry, skin = fittedSkin(g)) {
+  const h = g.hardpoints
+  const { side, top } = drawn(g)
+  // The center line of the skin, all the way around.
+  const center = [...skin.map((c) => c[0]), ...skin.map((c) => c[c.length - 1]).reverse()].map((p): Flat => [p[0], p[1]])
   const [f, r] = [FRONT, REAR].map((art) => flatten(endPath(g, art)).map((p): Flat => [p.y, p.x]))
   // Seen from an end, a solid car shows the wider of the two drawings.
   const wide: Flat[] = []
@@ -75,6 +81,7 @@ function gaps(g: CoupeGeometry, skin = fittedSkin(g)) {
   return {
     over: gap(reach(skin, 0, 1, 1), side, 0.01, h.length - 0.01, []),
     under: gap(reach(skin, 0, 1, -1), side, 0.01, h.length - 0.01, []),
+    missed: { cm: Math.round(Math.max(...side.map((p) => away(center, p))) * 1000) / 10, where: 0 },
     top: gap(reach(skin, 0, 2, 1), top, 0, h.length, top, [Math.min(...skin.flat().map((p) => p[0])), Math.max(...skin.flat().map((p) => p[0]))]),
     ends: gap(reach(skin, 1, 2, 1), wide, g.params.rideHeight + 0.03, h.height - 0.01),
   }
@@ -106,6 +113,49 @@ function crumple(g: CoupeGeometry) {
   return worst * 100
 }
 
+const less = (a: XYZ, b: XYZ) => a.map((v, k) => v - b[k])
+/** Which way each face of the skin points, one per quad; its size counts too. */
+const facing = (skin: XYZ[][]) =>
+  skin.slice(1).map((cut, i) =>
+    cut.slice(1).map((p, j) => {
+      const [a, b] = [less(p, skin[i][j]), less(skin[i][j + 1], cut[j])]
+      return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    }),
+  )
+/** Degrees between two faces. */
+const turn = (a: number[], b: number[]) => {
+  const size = Math.hypot(...a) * Math.hypot(...b)
+  return size < 1e-14 ? 0 : (Math.acos(Math.min(1, Math.max(-1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / size))) * 180) / Math.PI
+}
+/** Neighbors that turn away from each other by more than a right angle and a bit: the skin folds there. */
+const turned = (skin: XYZ[][]) => {
+  const n = facing(skin)
+  return n.flatMap((row, i) => row.flatMap((a, j) => [n[i + 1]?.[j], row[j + 1]].filter((b) => b && turn(a, b) > 95))).length
+}
+/** How far the nose and the tail are from the shape both drawings give them, in centimeters: at least as far back as each view puts it, at most both together. */
+const offFace = (g: CoupeGeometry) => {
+  const skin = fittedSkin(g)
+  const { side, top } = drawn(g)
+  const loop = [...side, side[0]]
+  const middle = g.hardpoints.length / 2
+  return Math.max(
+    ...[true, false].map((front) => {
+      const half = (line: Flat[]) => line.filter(([x]) => x < middle === front)
+      const at = (line: Flat[], v: number) => {
+        const xs = line.slice(1).flatMap((q, i) => ((line[i][1] - v) * (q[1] - v) > 0 || q[1] === line[i][1] ? [] : [line[i][0] + ((q[0] - line[i][0]) * (v - line[i][1])) / (q[1] - line[i][1])]))
+        return front ? Math.min(...xs) : Math.max(...xs)
+      }
+      const [down, across] = [half(loop), half(top)]
+      const ends = front ? skin.slice(4, END_STEPS) : skin.slice(-END_STEPS, -4)
+      const start = at(across, 0.001)
+      return Math.max(...ends.flat().filter((p) => p[2] > 0.01 && p[1] > g.params.rideHeight + 0.06).map(([x, y, z]) => {
+        const [by, bySide, byTop] = [x, at(down, y), at(across, z)].map((v) => Math.abs(v - start))
+        return Math.max(Math.max(bySide, byTop) - by, by - bySide - byTop)
+      })) * 100
+    }),
+  )
+}
+
 const base = buildCoupe(paramsFromUnits(COUPE_UNITS))
 const cars = Array.from({ length: 40 }, anyCar)
 const most = (g: CoupeGeometry) => Math.max(...Object.values(gaps(g)).map((v) => v.cm))
@@ -122,6 +172,10 @@ describe('The skin the 3D Lab builds', () => {
       expect(folds(g)).toBe(0)
       expect(fittedSkin(g).flat(2).every(Number.isFinite)).toBe(true)
     }
+  })
+  it('has no face turned over on the default car, under the sill included', () => expect(turned(fittedSkin(base))).toBe(0))
+  it('gives the nose and the tail the shape of the drawings, with nothing fanning into the middle', () => {
+    for (const g of [base, ...cars]) expect(offFace(g)).toBeLessThan(0.5)
   })
   it('has no crumples', () => expect(crumple(base)).toBeLessThan(1))
   it('is closed: both ends are one point on the center line, and so are the roof and the floor', () => {

@@ -6,7 +6,7 @@ import { LINE_PARTS, warp, type CoupeGeometry, type LinePart, type Mark, type Wa
 import type { ControlKey } from './controls'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { placeDetails } from './details'
-import { END_STEPS, STEPS, fittedSkin } from './fit'
+import { STEPS, drawnLines } from './fit'
 import { formatUnits } from './format'
 import { outlineY } from './model'
 import { coupePlan, halfWidthAt, tires, type TopPoint } from './plan'
@@ -87,7 +87,7 @@ const FACING: Partial<Record<Row, { front: [number, number]; rear: [number, numb
   tuck: { front: [0, 21], rear: [100, 131] },
 }
 function BodyLines({ g, rows, see, part, red }: { g: CoupeGeometry; rows: Row[]; see: (p: XYZ) => string; part?: 'front' | 'rear'; red: boolean }) {
-  const skin = fittedSkin(g).slice(END_STEPS, -END_STEPS)
+  const skin = drawnLines(g)
   return (
     <g {...THIN} stroke={red ? RED : BLUE}>
       {rows.map((r) => {

@@ -11,7 +11,7 @@ import type { CoupeGeometry } from './coupe'
 import { tips } from './details'
 import { FRONT, REAR } from './endViews'
 import type { TopPoint } from './plan'
-import { endPath, flatten, sidePath } from './views'
+import { curvesOf, endPath, flatten, pt, sidePath } from './views'
 
 /** Steps from the first and the last cut to the tip of the nose and the tail. */
 export const END_STEPS = 12
@@ -94,10 +94,9 @@ function layOn(run: Pair[], line: readonly Pair[]): Pair[] {
 function sideLines(g: CoupeGeometry): { over: Pair[]; under: Pair[] } {
   const { first, last, at, dx } = sidePath(g)
   const h = g.hardpoints
-  const curves = g.outline.map((b) => `C ${[b.c1, b.c2, b.p1].map((p) => `${p.x},${-p.y}`).join(' ')}`).join(' ')
   const pair = (p: Point): Pair => [p.x, p.y]
   return {
-    over: flatten(`M ${first.x},${-first.y} ${curves}`).map(pair),
+    over: flatten(`M ${pt(first)} ${curvesOf(g)}`).map(pair),
     under: [first, at(h.frontAxleX - dx), at(h.rearAxleX + dx), last].map(pair),
   }
 }
@@ -149,62 +148,85 @@ function fitLines(skin: XYZ[][], over: Pair[], under: Pair[], edge: Pair[]): XYZ
 /** Widens or narrows the skin at each height until it is as wide as the front and rear drawings. */
 function fitWidth(skin: XYZ[][], target: (y: number) => number, low: number, high: number, edge: (x: number) => number, roof: (x: number) => number, floor: (x: number) => number): XYZ[][] {
   const now = skinWidth(skin, low, high)
-  const top = high - 0.012 // above this both close to nothing
+  // Close to the roof and to the floor both close to nothing, so the last good height counts.
+  const [bottom, top] = [low + 0.05, high - 0.012]
   const ratio = table(low, high, LEVELS, (y) => {
-    const v = Math.min(y, top)
+    const v = clamp(y, bottom, top)
     return clamp(target(v) / (now(v) || 1), 0.6, 1.6)
   })
-  return skin.map((cut) =>
-    cut.map(([x, y, z], j): XYZ => {
+  return skin.map((cut) => {
+    // Under the car nothing shows from the front: it narrows evenly with the sill, so it stays flat.
+    const under = ratio(cut[SILL][1])
+    return cut.map(([x, y, z], j): XYZ => {
       if (j === 0 || j === FLOOR) return [x, y, 0]
       if (j === WIDEST) return [x, y, z]
-      return [x, Math.max(floor(x), Math.min(y, roof(x))), Math.min(z * ratio(y), edge(x))]
-    }),
-  )
-}
-
-/**
- * From the first (or last) cut to the tip, outside in. Along the center it follows the
- * side outline, and at the height of the edge the top view; in between, both together.
- */
-function closeEnd(ring: XYZ[], tip: XYZ, over: Pair[], under: Pair[], edge: Pair[], front: boolean): XYZ[][] {
-  const out = front ? Math.min : Math.max
-  const [bottom, top] = [ring[FLOOR][1], ring[0][1]]
-  const middle = tip[0]
-  const near = (line: Pair[]) => line.filter(([x]) => (front ? x <= middle : x >= middle))
-  const [outline, above] = [near([...under, ...over]), near(edge)]
-  // The outline is a loop: over the car, then back along the floor.
-  const loop = front ? near([...under].reverse()).concat(near(over)) : near(over).concat(near([...under].reverse()))
-  const wide = ring[WIDEST][2]
-  const from = table(bottom, top, 80, (y) => crossing(loop.length > 1 ? loop : outline, 1, y, out) ?? ring[0][0])
-  const across = table(0, Math.max(...ring.map((p) => p[2])), 60, (z) => crossing(above, 1, z, out) ?? crossing(above, 1, wide, out) ?? ring[WIDEST][0])
-  const center = clamp(tip[1], mix(bottom, top, 0.25), mix(bottom, top, 0.75))
-  const at = (y: number, z: number) => from(y) + across(z) - across(0)
-  const gap = ring.map(([x, y, z]) => x - at(y, z))
-  // Where the cut is off that shape it returns to it on the way in. Under the car that
-  // fades with the width, so the surface has no step beside the center line.
-  const ease = (t: number) => t * t * (3 - 2 * t)
-  const faded = ring.map(([, , z], j) => (j <= SILL ? gap[j] : gap[SILL] * ease(clamp(z / (ring[SILL][2] || 1)))))
-  const off = (j: number, s: number) => s * s * mix(faded[j], gap[j], s ** 8)
-  return Array.from({ length: END_STEPS }, (_, l) => {
-    const s = 1 - (l + 1) / END_STEPS
-    return ring.map(([, y, z], j): XYZ => {
-      const [v, w] = [mix(center, y, s), z * s]
-      const x = at(v, w) + off(j, s)
-      const edgeOf = [from(v), across(w)]
-      return [front ? Math.max(x, ...edgeOf) : Math.min(x, ...edgeOf), v, w]
+      return [x, Math.max(floor(x), Math.min(y, roof(x))), Math.min(z * (j > SILL ? under : ratio(y)), edge(x))]
     })
   })
 }
 
-const known = new WeakMap<CoupeGeometry, XYZ[][]>()
-
 /**
- * The right half of the body as one closed grid, `skin[step along][step down]`: from the
- * tip of the nose, over the fourteen cuts, to the tip of the tail, and in each step from
- * the center of the roof to the center of the floor. Its first and last step are one point.
+ * The shape of the nose or the tail: how far along the car its face is at each height and
+ * width. Along the center it is the side outline; at the bumper it is the top view; between, both.
  */
-export function fittedSkin(g: CoupeGeometry): XYZ[][] {
+function faceOf(ring: XYZ[], middle: number, over: Pair[], under: Pair[], edge: Pair[], front: boolean): (y: number, z: number) => number {
+  const out = front ? Math.min : Math.max
+  const near = (line: Pair[]) => line.filter(([x]) => (front ? x <= middle : x >= middle))
+  // The outline is a loop: over the car, then back along the floor.
+  const loop = front ? near([...under].reverse()).concat(near(over)) : near(over).concat(near([...under].reverse()))
+  const above = near(edge)
+  const wide = ring[WIDEST][2]
+  const from = table(ring[FLOOR][1], ring[0][1], 80, (y) => crossing(loop, 1, y, out) ?? ring[0][0])
+  const across = table(0, Math.max(...ring.map((p) => p[2])), 60, (z) => crossing(above, 1, z, out) ?? crossing(above, 1, wide, out) ?? ring[WIDEST][0])
+  // How far back each view puts it. The two add up, so the drawn creases run straight across;
+  // out to the side the widest line keeps to the top view. Never less than either view.
+  const tip = across(0)
+  const way = front ? 1 : -1
+  const extra = Math.abs(from(ring[WIDEST][1]) - tip)
+  return (y, z) => {
+    const [side, top] = [Math.abs(from(y) - tip), Math.abs(across(z) - tip)]
+    return tip + way * Math.max(side, top, side + top - extra * (z / wide) ** 2)
+  }
+}
+
+/** Cuts it takes the body to come onto the shape of the face. */
+const BLEND = 2 * STEPS
+
+/** Brings the end of the body onto the face, so the two meet without a step. */
+function meetFace(body: XYZ[][], face: (y: number, z: number) => number, front: boolean) {
+  const cut = (i: number) => body[front ? i : body.length - 1 - i]
+  const by = cut(0).map(([x, y, z]) => face(y, z) - x)
+  for (let i = 0; i < BLEND; i++) {
+    const t = 1 - i / BLEND
+    cut(i).forEach((p, j) => (p[0] += j === 0 || j === FLOOR ? 0 : by[j] * t * t * (3 - 2 * t)))
+  }
+}
+
+/** The face itself, from the first (or last) cut in to its middle. */
+function closeEnd(ring: XYZ[], tip: number, face: (y: number, z: number) => number): XYZ[][] {
+  const [bottom, top] = [ring[FLOOR][1], ring[0][1]]
+  const center = clamp(tip, mix(bottom, top, 0.25), mix(bottom, top, 0.75))
+  return Array.from({ length: END_STEPS }, (_, l) => {
+    const s = 1 - (l + 1) / END_STEPS
+    return ring.map(([, y, z]): XYZ => [face(mix(center, y, s), z * s), mix(center, y, s), z * s])
+  })
+}
+
+/** No line runs backward: toward the ends, each step stays inside the one before. */
+function keepOrder(body: XYZ[][], middle: number) {
+  for (let j = SHOULDER; j <= FLOOR; j++) {
+    for (let i = 1; i < body.length && body[i][j][0] < middle; i++) body[i][j][0] = Math.max(body[i][j][0], body[i - 1][j][0])
+    for (let i = body.length - 2; i > 0 && body[i][j][0] > middle; i--) body[i][j][0] = Math.min(body[i][j][0], body[i + 1][j][0])
+  }
+}
+
+interface Fitted {
+  skin: XYZ[][]
+  lines: XYZ[][]
+}
+const known = new WeakMap<CoupeGeometry, Fitted>()
+
+function fit(g: CoupeGeometry): Fitted {
   const old = known.get(g)
   if (old) return old
   const { over, under } = sideLines(g)
@@ -226,14 +248,24 @@ export function fittedSkin(g: CoupeGeometry): XYZ[][] {
   const start = table(low, high, 400, (y) => Math.min(middle, ...[over, under].map((l) => crossing(l, 1, y, Math.min) ?? middle)))
   const stop = table(low, high, 400, (y) => Math.max(middle, ...[over, under].map((l) => crossing(l, 1, y, Math.max) ?? middle)))
   body = body.map((cut) => cut.map(([x, y, z], j): XYZ => (j === 0 || j === FLOOR ? [x, y, z] : [clamp(x, start(y), stop(y)), y, z])))
-  // And no line runs backward: toward the ends, each step stays inside the one before.
-  for (let j = SHOULDER; j <= FLOOR; j++) {
-    for (let i = 1; i < body.length && body[i][j][0] < middle; i++) body[i][j][0] = Math.max(body[i][j][0], body[i - 1][j][0])
-    for (let i = body.length - 2; i > 0 && body[i][j][0] > middle; i--) body[i][j][0] = Math.min(body[i][j][0], body[i + 1][j][0])
-  }
-  const front = closeEnd(body[0], [middle, nose[1], 0], over, under, edge, true).reverse()
-  const back = closeEnd(body[body.length - 1], [middle, tail[1], 0], over, under, edge, false)
-  const skin = [...front, ...body, ...back]
-  known.set(g, skin)
-  return skin
+  keepOrder(body, middle)
+  const lines = body.map((cut) => cut.map((q): XYZ => [...q]))
+  const faces = [true, false].map((front) => faceOf(body[front ? 0 : body.length - 1], middle, over, under, edge, front))
+  meetFace(body, faces[0], true)
+  meetFace(body, faces[1], false)
+  keepOrder(body, middle)
+  const front = closeEnd(body[0], nose[1], faces[0]).reverse()
+  const back = closeEnd(body[body.length - 1], tail[1], faces[1])
+  const out = { skin: [...front, ...body, ...back], lines }
+  known.set(g, out)
+  return out
 }
+
+/**
+ * The right half of the body as one closed grid, `skin[step along][step down]`: from the
+ * tip of the nose, over the fourteen cuts, to the tip of the tail, and in each step from
+ * the center of the roof to the center of the floor. Its first and last step are one point.
+ */
+export const fittedSkin = (g: CoupeGeometry): XYZ[][] => fit(g).skin
+/** The body lines the page draws, cut to cut: the skin before its two ends turn into the faces. */
+export const drawnLines = (g: CoupeGeometry): XYZ[][] => fit(g).lines
