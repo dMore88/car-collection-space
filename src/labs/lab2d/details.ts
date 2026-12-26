@@ -6,11 +6,12 @@ import type { Point } from '../../core'
 import { skinOf, type XYZ } from './body'
 import type { CoupeGeometry } from './coupe'
 import { warp } from './coupe'
+import { onSkin, type Face } from './onSkin'
 
-type Face = 'front' | 'rear' | 'side'
+type Side = Exclude<Face, 'top'>
 interface Detail {
   name: string
-  face: Face
+  face: Side
   /** Corners in sheet centimeters: from the center line out (from the nose in the side view), and up. */
   corners: [number, number][]
   /** Runs into the center line, so its last side stays open. */
@@ -29,8 +30,8 @@ const DETAILS: Detail[] = [
   { name: 'exhaust', face: 'rear', corners: [[62, 29], [80, 29], [78, 22.6], [64, 22.6]], depth: -2 },
   { name: 'handle', face: 'side', corners: [[263, 86.6], [280, 87.2], [280, 83], [263, 82.4]], depth: 1 },
 ]
-/** The steps along the body each face can see. */
-const SEEN: Record<Face, [from: number, to: number]> = { front: [0, 45], rear: [95, 130], side: [0, 130] }
+/** The steps each face can see, from the tip of the nose to the tip of the tail. */
+const SEEN: Record<Side, [from: number, to: number]> = { front: [0, 46], rear: [96, 132], side: [1, 131] }
 
 /** The centers of the nose and the tail, where the skin closes. */
 export function tips(g: CoupeGeometry): [XYZ, XYZ] {
@@ -43,7 +44,7 @@ export interface PlacedDetail extends Pick<Detail, 'name' | 'face' | 'open' | 'd
 }
 
 /** How far along the car its nose or tail is at one height, on the center line. */
-function centerAt(g: CoupeGeometry, face: Face, y: number): number | undefined {
+function centerAt(g: CoupeGeometry, face: Side, y: number): number | undefined {
   const middle = g.hardpoints.length / 2
   for (let i = 1; i < g.samples.length; i++) {
     const [a, b] = [g.samples[i - 1], g.samples[i]]
@@ -59,41 +60,16 @@ export function placeDetails(g: CoupeGeometry): PlacedDetail[] {
   const known = cache.get(g)
   if (known) return known
   const w = warp(g.params)
-  const plain = skinOf(g.plain)
-  const skin = skinOf(g.body)
-  const ends = tips(g)
+  const closed = (body: CoupeGeometry['body']) => {
+    const skin = skinOf(body)
+    const [nose, tail] = tips(g).map((p) => skin[0].map(() => p))
+    return [nose, ...skin, tail]
+  }
+  const [plain, skin] = [closed(g.plain), closed(g.body)]
   const out = DETAILS.map(({ corners, name, face, open, depth }): PlacedDetail => {
     const [from, to] = SEEN[face]
-    const [across, away] = face === 'side' ? [0, 2] : [2, 0]
-    const sign = face === 'front' ? -1 : 1
     const points = corners.map(([a, b]): XYZ => {
-      const [u, v] = [face === 'side' ? w.x(a) : w.z(a, b), w.y(b)]
-      let hit: { p: XYZ; i: number; j: number } | undefined
-      let near = { d: Infinity, i: from, j: 0 }
-      const corner = (p: XYZ, q: XYZ, r: XYZ, i: number, j: number) => {
-        const d = (q[across] - p[across]) * (r[1] - p[1]) - (r[across] - p[across]) * (q[1] - p[1])
-        if (Math.abs(d) < 1e-12) return
-        const s = ((u - p[across]) * (r[1] - p[1]) - (r[across] - p[across]) * (v - p[1])) / d
-        const t = ((q[across] - p[across]) * (v - p[1]) - (u - p[across]) * (q[1] - p[1])) / d
-        if (s < -1e-6 || t < -1e-6 || s + t > 1 + 1e-6) return
-        const at = [0, 1, 2].map((k) => p[k] + s * (q[k] - p[k]) + t * (r[k] - p[k])) as XYZ
-        if (!hit || (at[away] - hit.p[away]) * sign > 0) hit = { p: at, i, j }
-      }
-      for (let i = from; i <= to; i++)
-        for (let j = 0; j < plain[i].length; j++) {
-          const p = plain[i][j]
-          const d = (p[across] - u) ** 2 + (p[1] - v) ** 2
-          if (d < near.d) near = { d, i, j }
-          if (j === 0) continue
-          if (i > from) {
-            corner(plain[i - 1][j - 1], plain[i][j - 1], p, i, j)
-            corner(plain[i - 1][j - 1], p, plain[i - 1][j], i, j)
-          }
-          if (face === 'front' && i === 0) corner(plain[0][j - 1], p, ends[0], i, j)
-          if (face === 'rear' && i === plain.length - 1) corner(plain[i][j - 1], p, ends[1], i, j)
-        }
-      // Off the body, which only odd proportions can do: the closest place on it.
-      const { p, i, j } = hit ?? { p: plain[near.i][near.j], i: near.i, j: near.j }
+      const { p, i, j } = onSkin(plain, face, face === 'side' ? w.x(a) : w.z(a, b), w.y(b), from, to)
       const [a0, a1] = [plain[i][j], skin[i][j]]
       return [p[0] + a1[0] - a0[0], p[1] + a1[1] - a0[1], p[2] === 0 ? 0 : p[2] + a1[2] - a0[2]]
     })

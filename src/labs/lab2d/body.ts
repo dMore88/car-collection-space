@@ -176,6 +176,7 @@ function autoGrid(car: Car, { side, top }: Outlines): XYZ[][] {
   const Y = (y: number) => (y <= belt ? s.rideHeight + ((y - BASE.ride) / BASE.body) * bodyHeight : s.beltline + ((y - belt) / BASE.cabin) * cabinHeight)
   const G = DRAWN.map((cut) => cut.map(([x, y, z]): XYZ => [X(x), Y(y), z]))
   const auto = G.map((cut) => [cut[CENTER][0], cut[CENTER][1]])
+  const drawnX = (cut: number, row: number) => X(DRAWN[cut][row][0])
 
   // Center line: the side points themselves, and the outline between them.
   const at: [cut: number, x: number, y?: number][] = [[-1, 0], [2, p.hoodFront.x, p.hoodFront.y], [5, p.cowl.x, p.cowl.y], [6, p.roofStart.x, p.roofStart.y], [7, p.roofEnd.x, p.roofEnd.y], [11, p.tailTop.x, p.tailTop.y], [12, p.tailCut.x, p.tailCut.y], [13, p.rearBumper.x, p.rearBumper.y]]
@@ -253,6 +254,12 @@ function autoGrid(car: Car, { side, top }: Outlines): XYZ[][] {
       cut[ROOF_EDGE][1] = mix(cut[WINDOW_BASE][1], high, share(drawn[ROOF_EDGE][1], drawn[WINDOW_BASE][1], drawn[CENTER][1]))
     }
   })
+  // The lower lines at the tail top follow the tail corner, so they never run backward to it.
+  for (const r of [TUCK, SILL]) {
+    const [from, to] = [drawnX(10, r), drawnX(12, r)]
+    G[11][r][0] += (G[12][r][0] - to) * share(drawnX(11, r), from, to)
+  }
+  G[11][SHOULDER][0] = Math.min(G[11][SHOULDER][0], G[12][SHOULDER][0])
   return G
 }
 
