@@ -155,6 +155,56 @@ function wellBelowFloor(s: Sculpt) {
   return worst
 }
 
+/**
+ * Per glass pane and detail, both seen in the view it is drawn in: how far (cm) the mesh
+ * strays from its 2D outline. Two parts: no mesh point outside the outline, and the
+ * area the mesh covers equals the drawn area (holes or bent edges change it), as an
+ * even strip around the edge. Pieces that run into a wheel opening are listed apart.
+ */
+function outlineGaps(s: Sculpt) {
+  const P = s.mesh.positions
+  const PLANE = { side: [0, 1], front: [2, 1], rear: [2, 1], top: [0, 2] } as const
+  const seg = (q: number[], a: number[], b: number[]) => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+    const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)))
+    return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy)
+  }
+  const inside = (q: number[], poly: number[][]) => {
+    let c = false
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [a, b] = [poly[i], poly[j]]
+      if (a[1] > q[1] !== b[1] > q[1] && q[0] < ((b[0] - a[0]) * (q[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c
+    }
+    return c
+  }
+  const area = (poly: number[][]) => Math.abs(poly.reduce((m, a, i) => m + a[0] * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * a[1], 0)) / 2
+  const arches = [s.data.arches.front, s.data.arches.rear]
+  const inOpening = (p: number[]) => arches.some((a) => Math.hypot(p[0] - s.toWorldX(a.x), p[1] - a.y) < a.radius && Math.abs(p[2]) > a.inner)
+  const gaps: Record<string, number> = {}
+  const opening: string[] = []
+  for (const ar of s.areas) {
+    if (!ar.face) continue // a pillar band
+    if (ar.outline.some(inOpening)) {
+      opening.push(ar.name)
+      continue
+    }
+    const [u, v] = PLANE[ar.face]
+    const outline = ar.outline.map((p) => [p[u], p[v]])
+    const perimeter = outline.reduce((m, a, i) => m + Math.hypot(...[0, 1].map((k) => outline[(i + 1) % outline.length][k] - a[k])), 0)
+    let out = 0
+    let covered = 0
+    for (let t = 0; t < ar.index.length; t += 3) {
+      const q = [0, 1, 2].map((k) => [P[3 * ar.index[t + k] + u], P[3 * ar.index[t + k] + v]])
+      covered += area(q)
+      for (const p of q) if (!inside(p, outline)) out = Math.max(out, outline.reduce((m, a, i) => Math.min(m, seg(p, a, outline[(i + 1) % outline.length])), Infinity))
+    }
+    const strip = Math.abs(covered - area(outline)) / perimeter
+    const gap = Math.round(Math.max(out, strip) * 1000) / 10
+    gaps[ar.name] = Math.max(gaps[ar.name] ?? 0, gap)
+  }
+  return { gaps, opening: [...new Set(opening)] }
+}
+
 /** Lines of the data that step back toward the nose from one cut to the next, e.g. 'sill 11'. */
 const backwards = (s: Sculpt) =>
   Object.entries(s.data.rows)
@@ -183,6 +233,12 @@ describe('default coupe', () => {
     expect(flipped(s)).toBeLessThanOrEqual(flipped(s, true))
     expect(finite(s)).toBe(true)
   })
+  test('glass and details keep their drawn outlines, each in its own view', () => {
+    const { gaps, opening } = outlineGaps(s)
+    console.log('outline gaps (cm):', gaps)
+    expect(opening).toEqual([])
+    for (const [name, gap] of Object.entries(gaps)) expect(gap, name).toBeLessThanOrEqual(1)
+  })
   test('no wheel-well point below the floor', () => {
     expect(wellBelowFloor(s)).toBeLessThanOrEqual(0.01)
   })
@@ -204,7 +260,7 @@ describe('20 varied cars', () => {
       const s = buildSculpt(car)
       const k = solid(s)
       const g = gaps(s, params, lines)
-      return { i, ms: Math.round(s.ms), data: Math.round(s.msData), side: g.side, where: g.where.slice(0, 40), top: g.top, front: g.front, rear: g.rear, open: k.open, flipped: flipped(s), folds: flipped(s, true), well: wellBelowFloor(s), backwards: backwards(s), ok: finite(s) && k.volume > 0 }
+      return { i, ms: Math.round(s.ms), data: Math.round(s.msData), side: g.side, where: g.where.slice(0, 40), top: g.top, front: g.front, rear: g.rear, open: k.open, flipped: flipped(s), folds: flipped(s, true), well: wellBelowFloor(s), outline: Math.max(...Object.values(outlineGaps(s).gaps)), bad: Object.entries(outlineGaps(s).gaps).filter(([, v]) => v > 1).map(([k, v]) => k + ' ' + v).join(' '), opening: outlineGaps(s).opening.join(' '), backwards: backwards(s), ok: finite(s) && k.volume > 0 }
     })
     console.table(rows)
     for (const r of rows) {
@@ -213,6 +269,7 @@ describe('20 varied cars', () => {
       // Faces only turn over where the data runs a line backwards (a fold in the 2D grid).
       expect(r.flipped).toBeLessThanOrEqual(r.folds)
       expect(r.well).toBeLessThanOrEqual(0.01)
+      expect(r.outline).toBeLessThanOrEqual(1)
     }
   }, 60_000)
 })

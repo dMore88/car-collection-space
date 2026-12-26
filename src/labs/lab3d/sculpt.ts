@@ -50,9 +50,23 @@ export interface Sculpt {
   data: BodyFor3D
   /** The 2D top view of the same car, for the overlay and checks. */
   top: TopView
+  /** Each glass pane, pillar and detail: its outline from the data and its faces in the mesh. */
+  areas: PlacedArea[]
   /** Build time, ms, and the part of it spent in bodyForLab3D. */
   ms: number
   msData: number
+}
+
+/** A view a shape is drawn in. */
+export type View = 'front' | 'rear' | 'side' | 'top'
+export interface PlacedArea {
+  name: string
+  /** The view it is drawn in; none for a pillar band. */
+  face?: View
+  /** Its outline on the skin, world meters. */
+  outline: XYZ[]
+  /** Its triangles, into the mesh positions. */
+  index: number[]
 }
 
 // ── Small vector helpers ────────────────────────────────────────────────
@@ -66,6 +80,8 @@ const len = (a: V) => Math.hypot(a[0], a[1], a[2])
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const smooth = (t: number) => t * t * (3 - 2 * t)
+/** Where the eye is for each view, from a point on the car: the outside of the half it is on. */
+const EYE: Record<View, (p: V) => V> = { front: () => [1, 0, 0], rear: () => [-1, 0, 0], side: (p) => [0, 0, Math.sign(p[2]) || 1], top: () => [0, 1, 0] }
 
 // ── Areas on the skin ───────────────────────────────────────────────────
 
@@ -98,7 +114,7 @@ function triangulate(poly: P2[]): number[] {
   return out
 }
 
-/** The part of a polygon (concave is fine) inside a triangle (Sutherland–Hodgman). */
+/** The part of a convex polygon inside a triangle (Sutherland–Hodgman). */
 function clipToTriangle(poly: P2[], tri: P2[]): P2[] {
   const t = area2(tri) < 0 ? [tri[0], tri[2], tri[1]] : tri
   let out = poly
@@ -377,23 +393,25 @@ export function buildSculpt(car: Car): Sculpt {
     }
   })
 
-  // 6 · Glass, pillars and details. Every outline lies on the skin; each is seen along
-  // its own mean normal, and the skin faces under it are cut along it, so the edges are
-  // the outline's and the pieces lie on the skin's own faces.
+  // 6 · Glass, pillars and details. Every outline lies on the skin. Each is seen in the
+  // view it is drawn in, and the skin faces under it are cut along it there, so its
+  // edges are the drawn ones and the pieces lie on the skin's own faces. The pillars are
+  // lines, drawn as even bands seen along the skin's own normal.
   const { windshield, sideWindow, rearWindow, pillar } = data.glass
   const mirror = (p: V): V => [p[0], p[1], -p[2]]
   /** Both halves, in world meters: an open outline is closed by its mirror. */
   const halves = (points: V[], open: boolean): V[][] =>
     open ? [[...points, ...points.slice().reverse().map(mirror)].map(world)] : [points.map(world), points.map((p) => world(mirror(p)))]
-  type Area = { outline: V[]; line?: false } | { outline: V[]; line: true }
-  const areas: (Area & { material: Material })[] = [
-    ...[windshield, rearWindow].flatMap((w) => halves(w, true).map((outline) => ({ outline, material: 'glass' as const }))),
-    ...halves(sideWindow, false).map((outline) => ({ outline, material: 'glass' as const })),
-    // Pillars are lines on the skin, drawn as even bands. The windshield's side edge is
-    // also the side window's front edge: the A-pillar.
-    ...[pillar, windshieldSide(windshield)].flatMap((l) => halves(l, false).map((outline) => ({ outline, line: true as const, material: 'frame' as const }))),
-    ...Object.values(data.details).flatMap((d) => halves(d.points, d.open).map((outline) => ({ outline, material: 'trim' as const }))),
+  type Area = { name: string; outline: V[]; material: Material; face?: View; line?: true }
+  const areas: Area[] = [
+    ...halves(windshield, true).map((outline) => ({ name: 'windshield', outline, material: 'glass' as const, face: 'top' as const })),
+    ...halves(rearWindow, true).map((outline) => ({ name: 'rearWindow', outline, material: 'glass' as const, face: 'top' as const })),
+    ...halves(sideWindow, false).map((outline) => ({ name: 'sideWindow', outline, material: 'glass' as const, face: 'side' as const })),
+    // The windshield's side edge is also the side window's front edge: the A-pillar.
+    ...[pillar, windshieldSide(windshield)].flatMap((l, k) => halves(l, false).map((outline) => ({ name: k ? 'aPillar' : 'bPillar', outline, line: true as const, material: 'frame' as const }))),
+    ...Object.entries(data.details).flatMap(([name, d]) => halves(d.points, d.open).map((outline) => ({ name, outline, material: 'trim' as const, face: d.face }))),
   ]
+  const placed: PlacedArea[] = []
   const P = b.pos
   const nearest = (p: V) => {
     let [best, at] = [Infinity, 0]
@@ -404,35 +422,37 @@ export function buildSculpt(car: Car): Sculpt {
     return at
   }
   for (const ar of areas) {
-    // The view: the mean skin normal under the outline.
-    const d = ar.outline.map((p) => b.n(nearest(p))).reduce(add)
+    // The view: the one it is drawn in, looking at the half it is on; a band, along the skin.
+    const mean = scale(ar.outline.reduce(add), 1 / ar.outline.length)
+    const d = ar.face ? EYE[ar.face](mean) : ar.outline.map((p) => b.n(nearest(p))).reduce(add)
     const w = scale(d, 1 / (len(d) || 1))
+    const mine: number[] = []
     const e1 = cross(Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], w)
     const eu = scale(e1, 1 / len(e1))
     const ev = cross(w, eu)
     const flatOf = (p: V): P2 => [dot(p, eu), dot(p, ev)]
     const flat = ar.line ? bandFlat(ar.outline.map(flatOf), PILLAR_WIDTH) : ar.outline.map(flatOf)
+    // The outline split once into triangles.
+    const cut = triangulate(flat)
+    const shape: P2[][] = []
+    for (let k = 0; k < cut.length; k += 3) shape.push([flat[cut[k]], flat[cut[k + 1]], flat[cut[k + 2]]])
     const [lu, hu] = [Math.min(...flat.map((q) => q[0])), Math.max(...flat.map((q) => q[0]))]
     const [lv, hv] = [Math.min(...flat.map((q) => q[1])), Math.max(...flat.map((q) => q[1]))]
-    // Only the skin near the outline, in 3D: the far side and the floor never count.
-    const lo = [0, 1, 2].map((k) => Math.min(...ar.outline.map((p) => p[k])) - PILLAR_WIDTH)
-    const hi = [0, 1, 2].map((k) => Math.max(...ar.outline.map((p) => p[k])) + PILLAR_WIDTH)
+    // Only the skin from the outline's own depth toward the eye: the far side and the floor never count.
+    const near = Math.min(...ar.outline.map((p) => dot(p, w))) - PILLAR_WIDTH
     for (let t = 0; t < tris.length; t += 3) {
       const ids = [tris[t], tris[t + 1], tris[t + 2]]
-      if (ids.every((i) => [0, 1, 2].some((k) => P[3 * i + k] < lo[k] || P[3 * i + k] > hi[k]))) continue
+      if (ids.every((i) => P[3 * i] * w[0] + P[3 * i + 1] * w[1] + P[3 * i + 2] * w[2] < near)) continue
       if (ids.some((i) => depth[i] > 0)) continue // in a wheel opening
       const P3 = ids.map((i) => b.p(i))
       const f = cross(sub(P3[1], P3[0]), sub(P3[2], P3[0]))
-      if (dot(f, w) <= 0.05 * len(f)) continue // faces away from the view
+      if (dot(f, w) <= 1e-9 * len(f)) continue // faces away from the view
       const T = P3.map(flatOf)
       if (T.every((q) => q[0] < lu) || T.every((q) => q[0] > hu) || T.every((q) => q[1] < lv) || T.every((q) => q[1] > hv)) continue
-      // The part of this face inside the outline, mapped back onto the face's own plane.
-      const piece = clipToTriangle(flat, T)
-      if (piece.length < 3) continue
       const det = (T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (T[1][1] - T[0][1])
       if (Math.abs(det) < 1e-14) continue
       const N3 = ids.map((i) => b.n(i))
-      const vid = piece.map((q) => {
+      const lay = (q: P2) => {
         const s1 = ((q[0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (q[1] - T[0][1])) / det
         const s2 = ((T[1][0] - T[0][0]) * (q[1] - T[0][1]) - (q[0] - T[0][0]) * (T[1][1] - T[0][1])) / det
         const k = [1 - s1 - s2, s1, s2]
@@ -441,14 +461,26 @@ export function buildSculpt(car: Car): Sculpt {
         // Lifted along the smooth normal: pieces on neighbouring faces meet without a crack.
         const nn = scale(n, 1 / (len(n) || 1))
         return b.add(add(p, scale(nn, LIFT[ar.material])), nn)
-      })
-      const tri = triangulate(piece)
-      for (let k = 0; k < tri.length; k += 3) {
-        const [i0, i1, i2] = [vid[tri[k]], vid[tri[k + 1]], vid[tri[k + 2]]]
-        const n = cross(sub(b.p(i1), b.p(i0)), sub(b.p(i2), b.p(i0)))
-        out[ar.material].push(...(dot(n, f) < 0 ? [i0, i2, i1] : [i0, i1, i2]))
+      }
+      // The part of this face inside the outline: the face against each of the outline's
+      // own triangles, two convex shapes, so every piece is exact and convex. Each piece
+      // is mapped back onto the face's own plane.
+      for (const O of shape) {
+        if (Math.max(...O.map((q) => q[0])) < Math.min(...T.map((q) => q[0])) || Math.min(...O.map((q) => q[0])) > Math.max(...T.map((q) => q[0]))) continue
+        if (Math.max(...O.map((q) => q[1])) < Math.min(...T.map((q) => q[1])) || Math.min(...O.map((q) => q[1])) > Math.max(...T.map((q) => q[1]))) continue
+        const piece = clipToTriangle(O, T)
+        if (piece.length < 3 || Math.abs(area2(piece)) < 1e-12) continue
+        const vid = piece.map(lay)
+        for (let k = 1; k + 1 < vid.length; k++) {
+          const [i0, i1, i2] = [vid[0], vid[k], vid[k + 1]]
+          const n = cross(sub(b.p(i1), b.p(i0)), sub(b.p(i2), b.p(i0)))
+          const face3 = dot(n, f) < 0 ? [i0, i2, i1] : [i0, i1, i2]
+          out[ar.material].push(...face3)
+          mine.push(...face3)
+        }
       }
     }
+    placed.push({ name: ar.name, face: ar.face, outline: ar.outline, index: mine })
   }
 
   // 7 · One buffer, one group per material.
@@ -461,7 +493,7 @@ export function buildSculpt(car: Car): Sculpt {
     at += out[material].length
   }
   const mesh: Mesh = { positions: new Float32Array(b.pos), normals: new Float32Array(b.nor), index, groups }
-  return { mesh, skin, wheels, toWorldX, data, top: g.top, ms: performance.now() - t0, msData }
+  return { mesh, skin, wheels, toWorldX, data, top: g.top, areas: placed, ms: performance.now() - t0, msData }
 }
 
 /** Adds a polygon fan, each face wound to look along `want`; edge-on slivers are left out. */
