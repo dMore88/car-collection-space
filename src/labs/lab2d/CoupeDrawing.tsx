@@ -6,11 +6,12 @@ import { LINE_PARTS, warp, type CoupeGeometry, type LinePart, type Mark, type Wa
 import type { ControlKey } from './controls'
 import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
 import { placeDetails } from './details'
+import { END_STEPS, STEPS, fittedSkin } from './fit'
 import { formatUnits } from './format'
 import { outlineY } from './model'
 import { coupePlan, halfWidthAt, tires, type TopPoint } from './plan'
 import { ANCHORS, anchorControls, isBend, isSizeAnchor, type AnchorKey, type SizeAnchor } from './points'
-import { endPath, followAnchors, mapPath, pt, sidePath } from './views'
+import { PILLAR_FOOT, endPath, followAnchors, mapPath, pt, sidePath } from './views'
 
 // Technical drawing of the coupe: side, top, front and rear at one scale, on a wheel
 // grid that never moves. The front axle is pinned to the grid, so the car grows
@@ -86,10 +87,12 @@ const FACING: Partial<Record<Row, { front: [number, number]; rear: [number, numb
   tuck: { front: [0, 21], rear: [100, 131] },
 }
 function BodyLines({ g, rows, see, part, red }: { g: CoupeGeometry; rows: Row[]; see: (p: XYZ) => string; part?: 'front' | 'rear'; red: boolean }) {
+  const skin = fittedSkin(g).slice(END_STEPS, -END_STEPS)
   return (
     <g {...THIN} stroke={red ? RED : BLUE}>
       {rows.map((r) => {
-        const line = g.body.lines[ROWS.indexOf(r)]
+        const down = ROWS.indexOf(r) * STEPS
+        const line = skin.map((cut) => cut[down])
         return <path key={r} data-line={r} d={`M ${(part ? line.slice(...FACING[r]![part]) : line).map(see).join(' L ')}`} />
       })}
     </g>
@@ -115,7 +118,7 @@ function SideView({ g, marks, ink, ghost, lines }: CarProps) {
   const { corners } = g.lines
   const window = roundPath(g.window.map((p) => [p.x, -p.y] as const), true, detailRadius(corners) / 100)
 
-  const [sill, pillar] = [w.x(283), w.y(99.8)]
+  const [sill, pillar] = [w.x(PILLAR_FOOT[0]), w.y(PILLAR_FOOT[1])]
 
   return (
     <g fill="none" strokeLinejoin="round" strokeLinecap="round" strokeOpacity={strokeOpacity}>

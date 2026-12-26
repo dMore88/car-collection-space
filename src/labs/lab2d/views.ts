@@ -47,6 +47,9 @@ export interface CoupeViews {
   wheel: { diameter: number; radius: number; archRadius: number }
 }
 
+/** The foot of the pillar between the side windows, on the drawing sheet. */
+export const PILLAR_FOOT = [283, 99.8] as const
+
 // ── The paths the page draws ─────────────────────────────────────────────
 // CoupeDrawing renders these same strings and coupeViews reads them back, so the
 // drawing and the 3D can't drift apart. Screen y = −y.
@@ -90,7 +93,7 @@ export function followAnchors(g: CoupeGeometry, path: string): string {
 const STEPS = 24 // points per curve
 
 /** Points along an "M L C Q A Z" path with absolute coordinates, y up again. */
-function flatten(d: string): Point[] {
+export function flatten(d: string): Point[] {
   const out: Point[] = []
   const put = (x: number, y: number) => {
     const p = out[out.length - 1]

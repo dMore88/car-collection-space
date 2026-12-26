@@ -4,7 +4,8 @@
 //   hardpoints('coupe', params)    → same line, other proportions
 //   coupeViews(params, lines)      → the drawn coupe as outlines and profiles, real meters
 //   coupeTopView(car)              → the same coupe from above: body, cabin, roof and glass lines
-//   bodyForLab3D(drawCoupe(car))   → the body as 8 lines × 14 cuts, with arches and details
+//   bodyForLab3D(drawCoupe(car))   → the body: a closed skin that matches the drawing, its 8 lines × 14 cuts,
+//                                    wheels, wheel openings, glass and details
 export {
   ARCHETYPE_PRESETS,
   ARCHETYPE_IDS,
