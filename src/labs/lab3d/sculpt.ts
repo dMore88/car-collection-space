@@ -452,6 +452,9 @@ export function buildSculpt(car: Car): Sculpt {
       const det = (T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (T[1][1] - T[0][1])
       if (Math.abs(det) < 1e-14) continue
       const N3 = ids.map((i) => b.n(i))
+      // A face where the skin folds back (against its own smooth normals) carries nothing:
+      // a pane laid there would turn over with it. The clay below still shows the fold.
+      if (dot(f, add(add(N3[0], N3[1]), N3[2])) <= 0) continue
       const lay = (q: P2) => {
         const s1 = ((q[0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (q[1] - T[0][1])) / det
         const s2 = ((T[1][0] - T[0][0]) * (q[1] - T[0][1]) - (q[0] - T[0][0]) * (T[1][1] - T[0][1])) / det
@@ -469,12 +472,20 @@ export function buildSculpt(car: Car): Sculpt {
         if (Math.max(...O.map((q) => q[0])) < Math.min(...T.map((q) => q[0])) || Math.min(...O.map((q) => q[0])) > Math.max(...T.map((q) => q[0]))) continue
         if (Math.max(...O.map((q) => q[1])) < Math.min(...T.map((q) => q[1])) || Math.min(...O.map((q) => q[1])) > Math.max(...T.map((q) => q[1]))) continue
         const piece = clipToTriangle(O, T)
-        if (piece.length < 3 || Math.abs(area2(piece)) < 1e-12) continue
+        if (piece.length < 3) continue
         const vid = piece.map(lay)
         for (let k = 1; k + 1 < vid.length; k++) {
           const [i0, i1, i2] = [vid[0], vid[k], vid[k + 1]]
+          // Wound like the skin face. Its own corners' shading normals must agree once it is
+          // lifted: on a fold, or on a sliver smaller than the lift, they don't, and it is
+          // left out (the clay under it still shows).
           const n = cross(sub(b.p(i1), b.p(i0)), sub(b.p(i2), b.p(i0)))
-          const face3 = dot(n, f) < 0 ? [i0, i2, i1] : [i0, i1, i2]
+          // Slivers under 0.1 mm² are left out: far too small to see, and too thin to keep
+          // their winding once the mesh is stored in 32-bit floats.
+          if (len(n) / 2 < 1e-7) continue
+          const flip = dot(n, f) < 0
+          if (dot(flip ? scale(n, -1) : n, add(add(b.n(i0), b.n(i1)), b.n(i2))) <= 0) continue
+          const face3 = flip ? [i0, i2, i1] : [i0, i1, i2]
           out[ar.material].push(...face3)
           mine.push(...face3)
         }

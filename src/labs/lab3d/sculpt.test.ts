@@ -229,8 +229,9 @@ describe('default coupe', () => {
     expect(k.open).toBe(0)
     expect(k.twice).toBe(0)
     expect(k.volume).toBeGreaterThan(0)
-    // The 2D skin folds a little just under the sill (see the PR): this build adds no fold of its own.
-    expect(flipped(s)).toBeLessThanOrEqual(flipped(s, true))
+    // The smoothed 2D skin has no fold on this car, and this build adds none.
+    expect(flipped(s, true)).toBe(0)
+    expect(flipped(s)).toBe(0)
     expect(finite(s)).toBe(true)
   })
   test('glass and details keep their drawn outlines, each in its own view', () => {
@@ -266,7 +267,7 @@ describe('20 varied cars', () => {
     for (const r of rows) {
       expect(r.ok).toBe(true)
       expect(r.open).toBe(0)
-      // Faces only turn over where the data runs a line backwards (a fold in the 2D grid).
+      // Faces only turn over where the 2D skin itself folds (some random-line cars); none of this build's own.
       expect(r.flipped).toBeLessThanOrEqual(r.folds)
       expect(r.well).toBeLessThanOrEqual(0.01)
       expect(r.outline).toBeLessThanOrEqual(1)
