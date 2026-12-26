@@ -71,6 +71,11 @@ describe.each(CASES)('coupeViews: %s', (_, u, l) => {
     expect(v.axles).toEqual({ front: params.frontOverhang, rear: params.frontOverhang + params.wheelbase })
   })
 
+  it('never takes a wheel arch for the top of the body, however low the hood', () => {
+    const low = coupeViews(paramsFromUnits({ ...COUPE_UNITS, wheelDiameter: 1.2, rideHeight: 0.2, bodyHeight: 0.9 }))
+    const { hoodFront, cowl } = low.hardpoints
+    for (const p of low.side.full.profile) if (p.x > hoodFront.x && p.x < cowl.x) expect(p.top).toBeLessThan(cowl.y + 0.01)
+  })
   it('profiles run along x with the arch over each wheel', () => {
     for (const { profile } of [v.side.full, v.side.body, v.side.cabin])
       profile.forEach((p, i) => {
