@@ -48,10 +48,10 @@ export type RenderStyle = (typeof RENDER_STYLES)[number]
 
 export const VIEWS = ['3/4 front', '3/4 rear', 'side', 'front', 'rear', 'top'] as const
 export type View = (typeof VIEWS)[number]
-export type Model = 'drawn' | 'standin'
+export type Model = 'shape' | 'drawn' | 'standin'
 
 type LabState = {
-  /** Drawn coupe (2D Lab, default size) or the old stand-in with free sliders. */
+  /** The bare shape (rebuild step 1), the drawn coupe of PR #25, or the old stand-in with free sliders. */
   model: Model
   view: View
   overlay: boolean
@@ -72,7 +72,7 @@ type LabState = {
 }
 
 export const useLab = create<LabState>((set) => ({
-  model: 'drawn',
+  model: 'shape',
   view: '3/4 front',
   overlay: false,
   setModel: (model) => set({ model }),

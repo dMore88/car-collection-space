@@ -6,6 +6,8 @@
 // outlines, in the view each is drawn in, both halves
 // → placeholder wheels.
 //
+// The bare shape (shape.ts) brings its own closed surface and takes steps 4–5 and 7 only.
+//
 // Pure: same car, same mesh. Nothing here changes or adds to the 2D shape: the skin is
 // used as given (only the arch flare moves it). World meters: origin between the axles on the ground, front +X,
 // up +Y, right side +Z.
@@ -202,11 +204,29 @@ interface Arch {
   inner: number
 }
 
-export function buildSculpt(car: Car): Sculpt {
+/** A closed body surface, both halves, lab meters: points and quads (4 indices each, wound alike). */
+export interface Surface {
+  points: XYZ[]
+  quads: number[]
+}
+export interface SculptOptions {
+  /** Another body made from the data (the bare shape's), in place of the 2D skin. */
+  surface?: (data: BodyFor3D) => Surface
+  /** Lay the glass, pillars and details. Default true. */
+  areas?: boolean
+  /** Push the surface out round the arches (`arches.flare`). Default true. */
+  flare?: boolean
+}
+
+export function buildSculpt(car: Car, opts: SculptOptions = {}): Sculpt {
   const t0 = performance.now()
   const g = drawCoupe(car)
   const data = bodyForLab3D(g)
   const msData = performance.now() - t0
+  return finish(g, data, opts, opts.surface ? opts.surface(data) : null, t0, msData)
+}
+
+function finish(g: ReturnType<typeof drawCoupe>, data: BodyFor3D, opts: SculptOptions, surface: Surface | null, t0: number, msData: number): Sculpt {
   const mid = (data.arches.front.x + data.arches.rear.x) / 2
   const toWorldX = (x: number) => mid - x
   const wheels: Wheel[] = (['front', 'rear'] as const).flatMap((k) => {
@@ -214,8 +234,63 @@ export function buildSculpt(car: Car): Sculpt {
     return [1, -1].map((side) => ({ x: toWorldX(center[0]), y: center[1], z: side * center[2], radius, width }))
   })
   const arches: Arch[] = [data.arches.front, data.arches.rear]
+  const b = new Builder()
+  const world = ([x, y, z]: V): V => [toWorldX(x), y, z]
+  let tris: number[] = []
+  let sillLine: V[]
+  if (surface) {
+    // 1–3 · A whole closed surface: flared around the arches like the skin, then faces.
+    const pts = surface.points.map((p) => [...p] as V)
+    const nor = pts.map((): V => [0, 0, 0])
+    for (let q = 0; q < surface.quads.length; q += 4) {
+      const [i0, i1, i2, i3] = surface.quads.slice(q, q + 4)
+      const n = cross(sub(pts[i2], pts[i0]), sub(pts[i3], pts[i1]))
+      for (const i of [i0, i1, i2, i3]) nor[i] = add(nor[i], n)
+    }
+    const vol = (() => {
+      let v = 0
+      for (let q = 0; q < surface.quads.length; q += 4) {
+        const [i0, i1, i2, i3] = surface.quads.slice(q, q + 4)
+        v += dot(pts[i0], cross(pts[i1], pts[i2])) + dot(pts[i0], cross(pts[i2], pts[i3]))
+      }
+      return v
+    })()
+    const outward = vol < 0 ? -1 : 1
+    pts.forEach((p, i) => {
+      if (opts.flare === false) return void b.add(world(p))
+      const n = scale(nor[i], outward / (len(nor[i]) || 1))
+      const side = Math.sign(p[2]) || 1
+      for (const a of arches) {
+        if (Math.abs(p[2]) <= a.inner) continue
+        const d = Math.hypot(p[0] - a.x, p[1] - a.y) - a.radius
+        if (d >= FLARE_REACH) continue
+        const out = smooth(Math.min(1, (Math.abs(p[2]) - a.inner) / 0.06)) * smooth(Math.min(1, Math.max(0, (n[2] * side - 0.5) / 0.4)))
+        const by = out * a.flare * (d <= 0 ? 1 : 1 - smooth(d / FLARE_REACH))
+        for (let c = 0; c < 3; c++) p[c] += by * n[c]
+      }
+      b.add(world(p))
+    })
+    for (let q = 0; q < surface.quads.length; q += 4) {
+      const [i0, i1, i2, i3] = surface.quads.slice(q, q + 4)
+      // Split along the shorter diagonal: the same on both halves, and never across a fold.
+      if (len(sub(pts[i0], pts[i2])) <= len(sub(pts[i1], pts[i3]))) tris.push(i0, i1, i2, i0, i2, i3)
+      else tris.push(i0, i1, i3, i1, i2, i3)
+    }
+    sillLine = data.rows.sill.points
+  } else {
+    const built = skinFaces(b, data, arches, world)
+    tris = built.tris
+    sillLine = built.sill
+  }
+  // Outward faces.
+  if (volume(b, tris) < 0) for (let t = 0; t < tris.length; t += 3) [tris[t + 1], tris[t + 2]] = [tris[t + 2], tris[t + 1]]
+  smoothNormals(b, tris)
+  const skin = { positions: new Float32Array(b.pos), index: new Uint32Array(tris) }
+  return cutAndLay(b, tris, skin, sillLine, data, g, opts, arches, wheels, toWorldX, world, t0, msData)
+}
 
-  // 1 · The skin as given, right half, flared around the arches.
+/** 1–3 · The 2D skin as given, right half, flared around the arches; mirrored; faces. */
+function skinFaces(b: Builder, data: BodyFor3D, arches: Arch[], world: (p: V) => V): { tris: number[]; sill: V[] } {
   const half = data.skin.points.map((col) => col.map((p) => [...p] as V))
   const K = half.length
   const J = half[0].length
@@ -246,8 +321,6 @@ export function buildSculpt(car: Car): Sculpt {
 
   // 2 · Vertices in world meters: right half, then the left half without the center
   // line. The nose and tail tips, where a whole column meets in one point, are one vertex.
-  const b = new Builder()
-  const world = ([x, y, z]: V): V => [toWorldX(x), y, z]
   const N = 2 * (J - 1)
   const isTip = (col: V[]) => col.every((p) => len(sub(p, col[0])) < 1e-6)
   const ringIdx: number[][] = half.map((col) => {
@@ -270,11 +343,25 @@ export function buildSculpt(car: Car): Sculpt {
       else if (c === d) tris.push(a, c, e)
       else tris.push(a, c, d, a, d, e)
     }
-  // Outward faces.
-  if (volume(b, tris) < 0) for (let t = 0; t < tris.length; t += 3) [tris[t + 1], tris[t + 2]] = [tris[t + 2], tris[t + 1]]
-  smoothNormals(b, tris)
-  const skin = { positions: new Float32Array(b.pos), index: new Uint32Array(tris) }
+  return { tris, sill: half.map((col) => col[data.skin.rows.sill]) }
+}
 
+/** 4–7 · Wheel openings cut, wells, glass and details laid, one buffer. */
+function cutAndLay(
+  b: Builder,
+  tris: number[],
+  skin: Sculpt['skin'],
+  sillLine: V[],
+  data: BodyFor3D,
+  g: ReturnType<typeof drawCoupe>,
+  opts: SculptOptions,
+  arches: Arch[],
+  wheels: Wheel[],
+  toWorldX: (x: number) => number,
+  world: (p: V) => V,
+  t0: number,
+  msData: number,
+): Sculpt {
   // 4 · Cut the arches open. Inside = within the arch circle (side view) and outside
   // the well's inner wall. Cut points on the circle are kept for the well.
   const out: Record<Material, number[]> = { clay: [], glass: [], dark: [], trim: [], frame: [] }
@@ -283,9 +370,8 @@ export function buildSculpt(car: Car): Sculpt {
   const count = b.pos.length / 3
   // Below the sill line the opening runs straight down to the floor, as on a real car:
   // a circle there would leave the rocker sticking out in thin blades.
-  const sillRow = data.skin.rows.sill
   const straight = arches.map((a) => {
-    const ends = [a.x - a.radius, a.x + a.radius].map((x) => half.reduce((m, col) => (Math.abs(col[sillRow][0] - x) < Math.abs(m[0] - x) ? col[sillRow] : m), half[0][sillRow]))
+    const ends = [a.x - a.radius, a.x + a.radius].map((x) => sillLine.reduce((m, p) => (Math.abs(p[0] - x) < Math.abs(m[0] - x) ? p : m), sillLine[0]))
     return Math.max(...ends.map((p) => p[1]))
   })
   const depth = new Float64Array(count)
@@ -403,7 +489,7 @@ export function buildSculpt(car: Car): Sculpt {
   const halves = (points: V[], open: boolean): V[][] =>
     open ? [[...points, ...points.slice().reverse().map(mirror)].map(world)] : [points.map(world), points.map((p) => world(mirror(p)))]
   type Area = { name: string; outline: V[]; material: Material; face?: View; line?: true }
-  const areas: Area[] = [
+  const areas: Area[] = opts.areas === false ? [] : [
     ...halves(windshield, true).map((outline) => ({ name: 'windshield', outline, material: 'glass' as const, face: 'top' as const })),
     ...halves(rearWindow, true).map((outline) => ({ name: 'rearWindow', outline, material: 'glass' as const, face: 'top' as const })),
     ...halves(sideWindow, false).map((outline) => ({ name: 'sideWindow', outline, material: 'glass' as const, face: 'side' as const })),
