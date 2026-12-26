@@ -139,6 +139,22 @@ function flipped(s: Sculpt, folds = false) {
   return bad
 }
 
+/** How far (cm) the lowest wheel-well point (liner and inner wall) sits below the floor under its arch; ≤ 0 is right. */
+function wellBelowFloor(s: Sculpt) {
+  const { positions: p, index, groups } = s.mesh
+  const dark = groups.find((g) => g.material === 'dark')!
+  let worst = -Infinity
+  for (const a of [s.data.arches.front, s.data.arches.rear]) {
+    const ax = s.toWorldX(a.x)
+    const near = (i: number) => Math.abs(p[3 * i] - ax) < a.radius + 0.01
+    let floor = Infinity
+    const k = s.skin.positions
+    for (let i = 0; i < k.length / 3; i++) if (Math.abs(k[3 * i] - ax) < a.radius && Math.abs(k[3 * i + 2]) > a.inner) floor = Math.min(floor, k[3 * i + 1])
+    for (let t = dark.start; t < dark.start + dark.count; t++) if (near(index[t])) worst = Math.max(worst, (floor - p[3 * index[t] + 1]) * 100)
+  }
+  return worst
+}
+
 /** Lines of the data that step back toward the nose from one cut to the next, e.g. 'sill 11'. */
 const backwards = (s: Sculpt) =>
   Object.entries(s.data.rows)
@@ -167,6 +183,9 @@ describe('default coupe', () => {
     expect(flipped(s)).toBeLessThanOrEqual(flipped(s, true))
     expect(finite(s)).toBe(true)
   })
+  test('no wheel-well point below the floor', () => {
+    expect(wellBelowFloor(s)).toBeLessThanOrEqual(0.01)
+  })
 })
 
 describe('20 varied cars', () => {
@@ -185,7 +204,7 @@ describe('20 varied cars', () => {
       const s = buildSculpt(car)
       const k = solid(s)
       const g = gaps(s, params, lines)
-      return { i, ms: Math.round(s.ms), data: Math.round(s.msData), side: g.side, where: g.where.slice(0, 40), top: g.top, front: g.front, rear: g.rear, open: k.open, flipped: flipped(s), folds: flipped(s, true), backwards: backwards(s), ok: finite(s) && k.volume > 0 }
+      return { i, ms: Math.round(s.ms), data: Math.round(s.msData), side: g.side, where: g.where.slice(0, 40), top: g.top, front: g.front, rear: g.rear, open: k.open, flipped: flipped(s), folds: flipped(s, true), well: wellBelowFloor(s), backwards: backwards(s), ok: finite(s) && k.volume > 0 }
     })
     console.table(rows)
     for (const r of rows) {
@@ -193,6 +212,7 @@ describe('20 varied cars', () => {
       expect(r.open).toBe(0)
       // Faces only turn over where the data runs a line backwards (a fold in the 2D grid).
       expect(r.flipped).toBeLessThanOrEqual(r.folds)
+      expect(r.well).toBeLessThanOrEqual(0.01)
     }
   }, 60_000)
 })

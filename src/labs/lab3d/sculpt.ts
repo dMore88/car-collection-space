@@ -121,63 +121,6 @@ function clipToTriangle(poly: P2[], tri: P2[]): P2[] {
   return out
 }
 
-type Axis = 0 | 1 | 2
-const PLANE: Record<Axis, [number, number]> = { 0: [2, 1], 1: [0, 2], 2: [0, 1] }
-
-/** Finds the skin along one axis: faces that look along it, binned on the other two. */
-function projector(b: Builder, tris: number[], axis: Axis, near: (u: number, v: number) => boolean) {
-  const [u, v] = PLANE[axis]
-  const CELL = 0.03
-  const cells = new Map<number, number[]>()
-  const key = (i: number, j: number) => (i + 512) * 2048 + j + 512
-  const P = b.pos
-  for (let t = 0; t < tris.length; t += 3) {
-    const [a, c, d] = [3 * tris[t], 3 * tris[t + 1], 3 * tris[t + 2]]
-    if (!near((P[a + u] + P[c + u] + P[d + u]) / 3, (P[a + v] + P[c + v] + P[d + v]) / 3)) continue
-    const [A, B, C] = [b.p(tris[t]), b.p(tris[t + 1]), b.p(tris[t + 2])]
-    // Only faces that look along this axis can carry a detail seen along it.
-    const f = cross(sub(B, A), sub(C, A))
-    if (Math.abs(f[axis]) < 0.02 * len(f)) continue
-    const i0 = Math.floor(Math.min(A[u], B[u], C[u]) / CELL)
-    const i1 = Math.floor(Math.max(A[u], B[u], C[u]) / CELL)
-    const j0 = Math.floor(Math.min(A[v], B[v], C[v]) / CELL)
-    const j1 = Math.floor(Math.max(A[v], B[v], C[v]) / CELL)
-    for (let i = i0; i <= i1; i++)
-      for (let j = j0; j <= j1; j++) {
-        const k = key(i, j)
-        const list = cells.get(k)
-        if (list) list.push(t)
-        else cells.set(k, [t])
-      }
-  }
-  /** The outermost skin point along `dir` (±1) through p, with its normal. */
-  return (p: V, dir: number): { p: V; n: V } | null => {
-    const N = b.nor
-    let best = -Infinity
-    let hit: [number, number, number, number] | null = null // face, s, r, depth
-    for (const t of cells.get(key(Math.floor(p[u] / CELL), Math.floor(p[v] / CELL))) ?? []) {
-      const [a, c, d] = [3 * tris[t], 3 * tris[t + 1], 3 * tris[t + 2]]
-      const [au, av, bu, bv, cu, cv] = [P[a + u], P[a + v], P[c + u], P[c + v], P[d + u], P[d + v]]
-      const det = (bu - au) * (cv - av) - (cu - au) * (bv - av)
-      if (Math.abs(det) < 1e-14) continue
-      const s = ((p[u] - au) * (cv - av) - (cu - au) * (p[v] - av)) / det
-      const r = ((bu - au) * (p[v] - av) - (p[u] - au) * (bv - av)) / det
-      if (s < -1e-9 || r < -1e-9 || s + r > 1 + 1e-9) continue
-      const at = P[a + axis] + s * (P[c + axis] - P[a + axis]) + r * (P[d + axis] - P[a + axis])
-      if (at * dir <= best) continue
-      best = at * dir
-      hit = [t, s, r, at]
-    }
-    if (!hit) return null
-    const [t, s, r, at] = hit
-    const [a, c, d] = [3 * tris[t], 3 * tris[t + 1], 3 * tris[t + 2]]
-    const q: V = [...p]
-    q[axis] = at
-    const n: V = [0, 1, 2].map((k) => (1 - s - r) * N[a + k] + s * N[c + k] + r * N[d + k]) as V
-    return { p: q, n: scale(n, 1 / (len(n) || 1)) }
-  }
-}
-
 // ── Building ─────────────────────────────────────────────────────────────
 
 class Builder {
@@ -322,6 +265,13 @@ export function buildSculpt(car: Car): Sculpt {
   const rims: { a: number; th: number; z: number }[] = []
   // How far inside an arch each skin point is (> 0 inside), and which arch.
   const count = b.pos.length / 3
+  // Below the sill line the opening runs straight down to the floor, as on a real car:
+  // a circle there would leave the rocker sticking out in thin blades.
+  const sillRow = data.skin.rows.sill
+  const straight = arches.map((a) => {
+    const ends = [a.x - a.radius, a.x + a.radius].map((x) => half.reduce((m, col) => (Math.abs(col[sillRow][0] - x) < Math.abs(m[0] - x) ? col[sillRow] : m), half[0][sillRow]))
+    return Math.max(...ends.map((p) => p[1]))
+  })
   const depth = new Float64Array(count)
   const which = new Uint8Array(count)
   for (let i = 0; i < count; i++) {
@@ -329,11 +279,18 @@ export function buildSculpt(car: Car): Sculpt {
     depth[i] = -Infinity
     arches.forEach((a, k) => {
       const dx = toWorldX(a.x) - x
-      const v = Math.min((a.radius * a.radius - dx * dx - (y - a.y) ** 2) / (2 * a.radius), z - a.inner)
+      const dy = Math.max(y, straight[k]) - a.y
+      const v = Math.min((a.radius * a.radius - dx * dx - dy * dy) / (2 * a.radius), z - a.inner)
       if (v > depth[i]) [depth[i], which[i]] = [v, k]
     })
   }
   const val = (i: number) => ({ v: depth[i], arch: which[i] })
+  // The floor under each arch: the well's lip, liner and wall stop there.
+  const floor = arches.map((a) => {
+    let y = Infinity
+    for (let i = 0; i < count; i++) if (Math.abs(b.pos[3 * i] - toWorldX(a.x)) < a.radius && Math.abs(b.pos[3 * i + 2]) > a.inner) y = Math.min(y, b.pos[3 * i + 1])
+    return y
+  })
   const cutVert = (i: number, j: number) => {
     const [vi, vj] = [val(i), val(j)]
     const t = vi.v / (vi.v - vj.v)
@@ -342,9 +299,16 @@ export function buildSculpt(car: Car): Sculpt {
     const arch = vi.v > vj.v ? vi.arch : vj.arch
     const a = arches[arch]
     const ax = toWorldX(a.x)
-    const onCircle = Math.abs(p[2]) - a.inner > 0.003
+    const d = Math.hypot(p[0] - ax, p[1] - a.y) || 1
+    const side = Math.abs(p[2]) - a.inner > 0.003
+    // Below the sill line the cut edge is straight: only x goes onto the opening's edge.
+    if (side && p[1] < straight[arch]) {
+      const dy = straight[arch] - a.y
+      p[0] = ax + Math.sign(p[0] - ax) * Math.sqrt(Math.max(0, a.radius * a.radius - dy * dy))
+    }
+    // A cut on the arch's circle goes onto it.
+    const onCircle = side && p[1] >= straight[arch]
     if (onCircle) {
-      const d = Math.hypot(p[0] - ax, p[1] - a.y) || 1
       p[0] = ax + ((p[0] - ax) * a.radius) / d
       p[1] = a.y + ((p[1] - a.y) * a.radius) / d
       let th = Math.atan2(p[1] - a.y, ax - p[0])
@@ -401,69 +365,68 @@ export function buildSculpt(car: Car): Sculpt {
       }
       strip((s) => s.z, (s) => Math.max(a.inner, s.z - a.lip), out.clay)
       strip((s) => Math.max(a.inner, s.z - a.lip), () => a.inner, out.dark)
-      // Inner wall: the circle above the floor, at the well's inner side.
+      // Inner wall: the whole circle down to the floor, at the well's inner side, so the
+      // floor's edge never shows below it.
       const wallN: V = [0, 0, side]
       const c = b.add([ax, a.y, side * a.inner], wallN)
-      const arc = filled.map((s) => b.add(at(s.th, a.inner), wallN))
+      const th0 = Math.asin(Math.max(-1, Math.min(1, (floor[ai] - a.y) / a.radius)))
+      const WALL = 48
+      const arc = Array.from({ length: WALL + 1 }, (_, i) => b.add(at(th0 + ((Math.PI - 2 * th0) * i) / WALL, a.inner), wallN))
       for (let i = 0; i + 1 < arc.length; i++) face(b, out.dark, [c, arc[i], arc[i + 1]], wallN)
       face(b, out.dark, [c, arc[arc.length - 1], arc[0]], wallN)
     }
   })
 
-  // 6 · Glass, pillar and details: each outline is split into small faces in the view
-  // it is drawn in, and every point is laid on the skin, so the edges are the outline's.
-  type Area = { points: V[]; open: boolean; axis: Axis; material: Material }
-  const VIEW_AXIS: Record<'front' | 'rear' | 'side' | 'top', Axis> = { front: 0, rear: 0, side: 2, top: 1 }
+  // 6 · Glass, pillars and details. Every outline lies on the skin; each is seen along
+  // its own mean normal, and the skin faces under it are cut along it, so the edges are
+  // the outline's and the pieces lie on the skin's own faces.
   const { windshield, sideWindow, rearWindow, pillar } = data.glass
-  const areas: Area[] = [
-    { points: windshield, open: true, axis: 1, material: 'glass' },
-    { points: rearWindow, open: true, axis: 1, material: 'glass' },
-    { points: sideWindow, open: false, axis: 2, material: 'glass' },
-    { points: band(pillar, PILLAR_WIDTH), open: false, axis: 2, material: 'frame' },
-    // The windshield's side edge is also the side window's front edge: the A-pillar, drawn the same way.
-    { points: band(windshieldSide(windshield), PILLAR_WIDTH), open: false, axis: 2, material: 'frame' },
-    ...Object.values(data.details).map((d): Area => ({ points: d.points, open: d.open, axis: VIEW_AXIS[d.face], material: 'trim' })),
+  const mirror = (p: V): V => [p[0], p[1], -p[2]]
+  /** Both halves, in world meters: an open outline is closed by its mirror. */
+  const halves = (points: V[], open: boolean): V[][] =>
+    open ? [[...points, ...points.slice().reverse().map(mirror)].map(world)] : [points.map(world), points.map((p) => world(mirror(p)))]
+  type Area = { outline: V[]; line?: false } | { outline: V[]; line: true }
+  const areas: (Area & { material: Material })[] = [
+    ...[windshield, rearWindow].flatMap((w) => halves(w, true).map((outline) => ({ outline, material: 'glass' as const }))),
+    ...halves(sideWindow, false).map((outline) => ({ outline, material: 'glass' as const })),
+    // Pillars are lines on the skin, drawn as even bands. The windshield's side edge is
+    // also the side window's front edge: the A-pillar.
+    ...[pillar, windshieldSide(windshield)].flatMap((l) => halves(l, false).map((outline) => ({ outline, line: true as const, material: 'frame' as const }))),
+    ...Object.values(data.details).flatMap((d) => halves(d.points, d.open).map((outline) => ({ outline, material: 'trim' as const }))),
   ]
-  // Both halves of every area, in world meters: an open one is closed by its mirror.
-  const placed = areas.flatMap((ar) => {
-    const mirror = (p: V): V => [p[0], p[1], -p[2]]
-    if (ar.open) return [{ ...ar, points: [...ar.points, ...ar.points.slice().reverse().map(mirror)].map(world) }]
-    return [1, -1].map((side) => ({ ...ar, points: ar.points.map((p) => world(side === 1 ? p : mirror(p))) }))
-  })
-  const PAD = 0.1
-  const finders = new Map<Axis, ReturnType<typeof projector>>()
-  for (const axis of [0, 1, 2] as Axis[]) {
-    const mine = placed.filter((ar) => ar.axis === axis)
-    if (!mine.length) continue
-    const [u, v] = PLANE[axis]
-    const boxes = mine.map((ar) => [u, v].map((k) => [Math.min(...ar.points.map((p) => p[k])) - PAD, Math.max(...ar.points.map((p) => p[k])) + PAD]))
-    finders.set(axis, projector(b, tris, axis, (a, c) => boxes.some(([[lu, hu], [lv, hv]]) => a >= lu && a <= hu && c >= lv && c <= hv)))
+  const P = b.pos
+  const nearest = (p: V) => {
+    let [best, at] = [Infinity, 0]
+    for (let i = 0; i < count; i++) {
+      const d = (P[3 * i] - p[0]) ** 2 + (P[3 * i + 1] - p[1]) ** 2 + (P[3 * i + 2] - p[2]) ** 2
+      if (d < best) [best, at] = [d, i]
+    }
+    return at
   }
-  for (const ar of placed) {
-    const [u, v] = PLANE[ar.axis]
-    const find = finders.get(ar.axis)!
-    const level = ar.points.reduce((sum, p) => sum + p[ar.axis], 0) / ar.points.length
-    // Look from outside: the side of the car the area is on.
-    const dir = ar.axis === 1 ? 1 : Math.sign(level) || 1
-    const flat = ar.points.map((p): P2 => [p[u], p[v]])
+  for (const ar of areas) {
+    // The view: the mean skin normal under the outline.
+    const d = ar.outline.map((p) => b.n(nearest(p))).reduce(add)
+    const w = scale(d, 1 / (len(d) || 1))
+    const e1 = cross(Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], w)
+    const eu = scale(e1, 1 / len(e1))
+    const ev = cross(w, eu)
+    const flatOf = (p: V): P2 => [dot(p, eu), dot(p, ev)]
+    const flat = ar.line ? bandFlat(ar.outline.map(flatOf), PILLAR_WIDTH) : ar.outline.map(flatOf)
     const [lu, hu] = [Math.min(...flat.map((q) => q[0])), Math.max(...flat.map((q) => q[0]))]
     const [lv, hv] = [Math.min(...flat.map((q) => q[1])), Math.max(...flat.map((q) => q[1]))]
-    const P = b.pos
+    // Only the skin near the outline, in 3D: the far side and the floor never count.
+    const lo = [0, 1, 2].map((k) => Math.min(...ar.outline.map((p) => p[k])) - PILLAR_WIDTH)
+    const hi = [0, 1, 2].map((k) => Math.max(...ar.outline.map((p) => p[k])) + PILLAR_WIDTH)
     for (let t = 0; t < tris.length; t += 3) {
-      const [a3, b3, c3] = [3 * tris[t], 3 * tris[t + 1], 3 * tris[t + 2]]
-      if (Math.max(P[a3 + u], P[b3 + u], P[c3 + u]) < lu || Math.min(P[a3 + u], P[b3 + u], P[c3 + u]) > hu) continue
-      if (Math.max(P[a3 + v], P[b3 + v], P[c3 + v]) < lv || Math.min(P[a3 + v], P[b3 + v], P[c3 + v]) > hv) continue
       const ids = [tris[t], tris[t + 1], tris[t + 2]]
+      if (ids.every((i) => [0, 1, 2].some((k) => P[3 * i + k] < lo[k] || P[3 * i + k] > hi[k]))) continue
       if (ids.some((i) => depth[i] > 0)) continue // in a wheel opening
       const P3 = ids.map((i) => b.p(i))
       const f = cross(sub(P3[1], P3[0]), sub(P3[2], P3[0]))
-      if (f[ar.axis] * dir <= 0) continue // faces away from the view
-      // Only the layer the eye sees in that view.
-      const c = scale(add(add(P3[0], P3[1]), P3[2]), 1 / 3)
-      const hit = find(c, dir)
-      if (!hit || Math.abs(hit.p[ar.axis] - c[ar.axis]) > 0.004) continue
+      if (dot(f, w) <= 0.05 * len(f)) continue // faces away from the view
+      const T = P3.map(flatOf)
+      if (T.every((q) => q[0] < lu) || T.every((q) => q[0] > hu) || T.every((q) => q[1] < lv) || T.every((q) => q[1] > hv)) continue
       // The part of this face inside the outline, mapped back onto the face's own plane.
-      const T = P3.map((p): P2 => [p[u], p[v]])
       const piece = clipToTriangle(flat, T)
       if (piece.length < 3) continue
       const det = (T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (T[1][1] - T[0][1])
@@ -472,9 +435,9 @@ export function buildSculpt(car: Car): Sculpt {
       const vid = piece.map((q) => {
         const s1 = ((q[0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (q[1] - T[0][1])) / det
         const s2 = ((T[1][0] - T[0][0]) * (q[1] - T[0][1]) - (q[0] - T[0][0]) * (T[1][1] - T[0][1])) / det
-        const w = [1 - s1 - s2, s1, s2]
-        const p = add(add(scale(P3[0], w[0]), scale(P3[1], w[1])), scale(P3[2], w[2]))
-        const n = add(add(scale(N3[0], w[0]), scale(N3[1], w[1])), scale(N3[2], w[2]))
+        const k = [1 - s1 - s2, s1, s2]
+        const p = add(add(scale(P3[0], k[0]), scale(P3[1], k[1])), scale(P3[2], k[2]))
+        const n = add(add(scale(N3[0], k[0]), scale(N3[1], k[1])), scale(N3[2], k[2]))
         // Lifted along the smooth normal: pieces on neighbouring faces meet without a crack.
         const nn = scale(n, 1 / (len(n) || 1))
         return b.add(add(p, scale(nn, LIFT[ar.material])), nn)
@@ -511,15 +474,21 @@ function face(b: Builder, list: number[], poly: number[], want: V) {
   }
 }
 
-/** A line drawn in the side view as a band `width` wide around it, closed. */
-function band(line: V[], width: number): V[] {
+/** A line as a band `width` wide around it, closed, in a flat view. */
+function bandFlat(points: P2[], width: number): P2[] {
   const h = width / 2
-  const side = (k: number): V[] =>
+  // Each end runs on by half the width, so the band covers the corners of the panes it parts.
+  const on = (a: P2, b: P2): P2 => {
+    const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1
+    return [a[0] + ((a[0] - b[0]) * h) / l, a[1] + ((a[1] - b[1]) * h) / l]
+  }
+  const line = [on(points[0], points[1]), ...points, on(points[points.length - 1], points[points.length - 2])]
+  const side = (k: number): P2[] =>
     line.map((p, i) => {
       const [a, c] = [line[Math.max(0, i - 1)], line[Math.min(line.length - 1, i + 1)]]
       const [dx, dy] = [c[0] - a[0], c[1] - a[1]]
       const l = Math.hypot(dx, dy) || 1
-      return [p[0] + (k * h * dy) / l, p[1] - (k * h * dx) / l, p[2]]
+      return [p[0] + (k * h * dy) / l, p[1] - (k * h * dx) / l]
     })
   return [...side(1), ...side(-1).reverse()]
 }
@@ -530,3 +499,4 @@ function windshieldSide(w: V[]): V[] {
   const top = w.reduce((m, p, i) => (p[0] > w[m][0] ? i : m), 0)
   return w.slice(Math.min(corner, top), Math.max(corner, top) + 1)
 }
+
