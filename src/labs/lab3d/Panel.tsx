@@ -203,7 +203,7 @@ function Slider({
 const chip = (on: boolean) => `rounded px-1 py-1 text-xs ${on ? 'bg-neutral-900 text-white' : 'bg-neutral-100 hover:bg-neutral-200'}`
 
 function ModelBar() {
-  const { model, view, overlay, setModel, setView, toggleOverlay } = useLab()
+  const { model, view, overlay, panels, setModel, setView, toggleOverlay, togglePanels } = useLab()
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Model</h2>
@@ -229,6 +229,11 @@ function ModelBar() {
       {model !== 'standin' && (
         <label className="flex items-center gap-1 text-xs text-neutral-600">
           <input type="checkbox" checked={overlay} onChange={toggleOverlay} /> Show 2D drawing over the car
+        </label>
+      )}
+      {model === 'shape' && (
+        <label className="flex items-center gap-1 text-xs text-neutral-600">
+          <input type="checkbox" checked={panels} onChange={togglePanels} /> Show panels (orange: hard lines, blue: soft)
         </label>
       )}
     </section>

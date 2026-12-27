@@ -67,3 +67,26 @@ export function SculptOverlay({ views, sculpt }: { views: CoupeViews; sculpt: Sc
     </group>
   )
 }
+
+const PANEL_SOFT = new THREE.LineBasicMaterial({ color: '#2563eb' })
+const PANEL_HARD = new THREE.LineBasicMaterial({ color: '#ea580c' })
+
+/** The bare shape's panels: its cage lines on the clay, hard creases in orange, soft lines in blue. */
+export function SculptPanels({ sculpt }: { sculpt: Sculpt }) {
+  const geos = useMemo(
+    () =>
+      [sculpt.panels?.soft, sculpt.panels?.hard].map((seg) => {
+        const g = new THREE.BufferGeometry()
+        g.setAttribute('position', new THREE.BufferAttribute(seg ?? new Float32Array(), 3))
+        return g
+      }),
+    [sculpt],
+  )
+  useEffect(() => () => geos.forEach((g) => g.dispose()), [geos])
+  return (
+    <group>
+      <lineSegments geometry={geos[0]} material={PANEL_SOFT} />
+      <lineSegments geometry={geos[1]} material={PANEL_HARD} />
+    </group>
+  )
+}

@@ -66,6 +66,8 @@ export interface QuadMesh {
   quads: Int32Array
   /** Crease depth per edge, keyed by `edgeKey`; missing is smooth. */
   creases: Map<number, number>
+  /** The cage's own edges, followed down every level: each piece keeps its cage edge's crease depth. */
+  lines?: Map<number, number>
 }
 const KEY = 1 << 22
 export const edgeKey = (a: number, b: number) => (a < b ? a * KEY + b : b * KEY + a)
@@ -178,7 +180,17 @@ export function subdivide(m: QuadMesh): QuadMesh {
       nc.set(edgeKey(n + e, eb[e]), s)
     }
   }
-  return { pos: out, quads: nq, creases: nc }
+  let nl: Map<number, number> | undefined
+  if (m.lines) {
+    nl = new Map()
+    for (let e = 0; e < E; e++) {
+      const s = m.lines.get(edgeKey(ea[e], eb[e]))
+      if (s === undefined) continue
+      nl.set(edgeKey(ea[e], n + e), s)
+      nl.set(edgeKey(n + e, eb[e]), s)
+    }
+  }
+  return { pos: out, quads: nq, creases: nc, lines: nl }
 }
 
 function smoothed(m: QuadMesh, levels: number) {
@@ -336,11 +348,16 @@ export function cageFromData(data: BodyFor3D): Cage {
     }
   const pos = new Float64Array(pts.length * 3)
   pts.forEach((p, i) => pos.set(p, 3 * i))
-  return { mesh: { pos, quads: new Int32Array(quads), creases }, target, weight }
+  const lines = new Map<number, number>()
+  for (let q = 0; q < quads.length; q += 4) for (let k = 0; k < 4; k++) lines.set(edgeKey(quads[q + k], quads[q + ((k + 1) % 4)]), creases.get(edgeKey(quads[q + k], quads[q + ((k + 1) % 4)])) ?? 0)
+  return { mesh: { pos, quads: new Int32Array(quads), creases, lines }, target, weight }
 }
 
 /** The smooth body, both halves, from the data. */
-export function shapeSurface(data: BodyFor3D): Surface {
+/** The cage's edges on the smooth surface: point pairs and the crease depth they were given. */
+export type PanelLines = [number, number, number][]
+
+export function shapeSurface(data: BodyFor3D): Surface & { lines: PanelLines } {
   const { mesh, target, weight } = cageFromData(data)
   // Move the cage so the smooth surface comes back out to the drawn points. Each pass's
   // corrections are averaged once with their neighbours': subdivision shrinks a body
@@ -354,18 +371,46 @@ export function shapeSurface(data: BodyFor3D): Surface {
       if (!nb[b].includes(a)) nb[b].push(a)
     }
   for (let pass = 0; pass < FIT; pass++) {
-    const s = smoothed(mesh, FIT_LEVELS).pos
+    const s = smoothed({ ...mesh, lines: undefined }, FIT_LEVELS).pos
     const d = target.map((t, i) => [0, 1, 2].map((c) => (t[c] - s[3 * i + c]) * weight[i]))
     d.forEach((di, i) => di.forEach((v, c) => (mesh.pos[3 * i + c] += (v + nb[i].reduce((a, j) => a + d[j][c], 0) / nb[i].length) / 2)))
   }
   const fine = smoothed(mesh, SUBDIV)
   const points: V[] = []
   for (let i = 0; i < fine.pos.length; i += 3) points.push([fine.pos[i], fine.pos[i + 1], fine.pos[i + 2]])
-  return { points, quads: Array.from(fine.quads) }
+  const lines: PanelLines = []
+  for (const [key, s] of fine.lines ?? []) lines.push([Math.floor(key / KEY), key % KEY, s])
+  return { points, quads: Array.from(fine.quads), lines }
 }
+
+/** A crease at least this deep is drawn as a hard line in the panel view. */
+const HARD_LINE = 2
+/** Panel lines sit this far off the surface, so the clay never hides them. */
+const LINE_LIFT = 0.004
 
 /** The bare shape: smooth body with creases, wheel openings and placeholder wheels. No glass or details. */
 export function buildShape(car: Car): Sculpt {
   // No flare yet: pushed point by point it ripples the creased panels; it belongs in the cage.
-  return buildSculpt(car, { surface: shapeSurface, areas: false, flare: false })
+  let lines: PanelLines = []
+  const s = buildSculpt(car, {
+    surface: (data) => {
+      const out = shapeSurface(data)
+      lines = out.lines
+      return out
+    },
+    areas: false,
+    flare: false,
+  })
+  // The surface's points come first in the mesh, in order, with their normals.
+  const { positions: p, normals: n } = s.mesh
+  const arches = [s.data.arches.front, s.data.arches.rear]
+  const at = (i: number) => [0, 1, 2].map((c) => p[3 * i + c] + n[3 * i + c] * LINE_LIFT)
+  const open = (q: number[]) => arches.some((a) => Math.abs(q[2]) > a.inner && Math.hypot(s.toWorldX(a.x) - q[0], q[1] - a.y) < a.radius)
+  const [soft, hard]: number[][] = [[], []]
+  for (const [a, b, depth] of lines) {
+    const [qa, qb] = [at(a), at(b)]
+    if (open(qa) || open(qb)) continue
+    ;(depth >= HARD_LINE ? hard : soft).push(...qa, ...qb)
+  }
+  return { ...s, panels: { soft: new Float32Array(soft), hard: new Float32Array(hard) } }
 }

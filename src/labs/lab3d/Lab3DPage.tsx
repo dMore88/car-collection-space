@@ -3,7 +3,7 @@ import { Stage } from '../../shell/Stage'
 import { CoupeStandIn } from './CoupeStandIn'
 import { carFitsBox } from './limits'
 import { BOX_MAX_M, fitsBox } from '../../core'
-import { SculptMesh, SculptOverlay } from './Sculpted'
+import { SculptMesh, SculptOverlay, SculptPanels } from './Sculpted'
 import { defaultSculpt, defaultShape } from './sculptDefault'
 import { ViewCamera } from './ViewCamera'
 import { Panel } from './Panel'
@@ -27,7 +27,7 @@ export function Lab3DPage() {
 }
 
 function LabScene() {
-  const { model, view, overlay, params, style, paint, showBox } = useLab()
+  const { model, view, overlay, panels, params, style, paint, showBox } = useLab()
   const materials = useStyleMaterials(style, paint)
   const fits = carFitsBox(params)
   if (model !== 'standin') {
@@ -40,6 +40,7 @@ function LabScene() {
         <ViewCamera view={view} length={length} height={height} />
         <SculptMesh sculpt={sculpt} studio={model === 'shape'} />
         {overlay && <SculptOverlay views={views} sculpt={sculpt} />}
+        {panels && model === 'shape' && <SculptPanels sculpt={sculpt} />}
         {showBox && <BoxFootprint cx={sculpt.toWorldX(length / 2)} ok={fitsBox(length, width)} />}
       </>
     )

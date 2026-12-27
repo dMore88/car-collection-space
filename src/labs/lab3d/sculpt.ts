@@ -54,6 +54,8 @@ export interface Sculpt {
   top: TopView
   /** Each glass pane, pillar and detail: its outline from the data and its faces in the mesh. */
   areas: PlacedArea[]
+  /** The bare shape's cage lines on its surface, as line segments in world meters: hard creases and soft panel lines. */
+  panels?: { soft: Float32Array; hard: Float32Array }
   /** Build time, ms, and the part of it spent in bodyForLab3D. */
   ms: number
   msData: number

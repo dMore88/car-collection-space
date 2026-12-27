@@ -55,6 +55,9 @@ type LabState = {
   model: Model
   view: View
   overlay: boolean
+  /** Bare shape: draw its cage lines (the panels) on the clay. */
+  panels: boolean
+  togglePanels: () => void
   setModel: (model: Model) => void
   setView: (view: View) => void
   toggleOverlay: () => void
@@ -75,6 +78,8 @@ export const useLab = create<LabState>((set) => ({
   model: 'shape',
   view: '3/4 front',
   overlay: false,
+  panels: false,
+  togglePanels: () => set((s) => ({ panels: !s.panels })),
   setModel: (model) => set({ model }),
   setView: (view) => set({ view }),
   toggleOverlay: () => set((s) => ({ overlay: !s.overlay })),
