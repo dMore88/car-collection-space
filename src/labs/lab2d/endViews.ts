@@ -1,55 +1,12 @@
-// Front and rear views of the coupe, in sheet centimeters (see coupe.ts). Half
-// views, mirrored when drawn; heights match the side view. Body and glass are drawn
-// three times with the same path commands, so the corners control can blend them.
+// Front and rear views, in sheet centimeters (see coupe.ts). Half views, mirrored when
+// drawn; heights match the side view. Body and glass are drawn three times with the same
+// path commands, so the corners control can blend them.
 
 import { between } from './coupe'
+import type { Corners } from './drawings/drawing'
 
-type Corners = readonly [sharp: string, drawn: string, rounded: string]
-
-export interface EndArt {
-  body: Corners
-  glass: Corners
-  /** Panel lines. Lamps, grille and the rest are in details.ts. */
-  rest: string[]
-}
-
-export const FRONT: EndArt = {
-  body: [
-    'M 0,135.2 C 12,135 26,134.4 39,133.8 C 42.3,129.3 45.7,124.7 49,120.2 C 54.3,113 59.7,105.6 65,98.4 C 72,95.6 80,92.4 88,89.2 Q 88.6,85.7 89.2,82.2 C 90.5,74.8 91.7,67.4 93,60 L 93,42 C 92.1,34.5 91.3,27.1 90.4,19.6 Q 90.2,17.8 90,16 L 0,16',
-    'M 0,135.2 C 18,135.2 30,134.4 38,131.6 C 43,129.8 46,127 49,122.6 C 54.3,114.5 59.7,106.5 65,98.4 C 72,95.6 79,91.6 84,86.4 Q 87,83 88.4,78 C 89.9,72 91.5,66 93,60 L 93,42 C 92.1,34.5 91.3,27.1 90.4,19.6 Q 90,16 86,16 L 0,16',
-    'M 0,135.2 C 16,135.2 27,133.4 35,129.4 C 42,125.8 47,121 51,115.6 C 55,110 59,103.6 64,98.8 C 72,94.5 79,90 84,83.4 Q 87,79 89.4,73.4 C 91.8,68 93,64 93,58 L 93,46 C 93,34 92,28 90.4,24 Q 87.5,16 79,16 L 0,16',
-  ],
-  glass: [
-    'M 0,129 C 12,128.9 24,128.5 36.5,128.1 Q 39,124.4 41.4,120.6 C 46.3,113.2 51.1,105.8 56,98.4 Q 56,98.4 56,98.4 C 38,95.8 18,95.2 0,95.2',
-    'M 0,129 C 16,129 28,128.2 35,126 Q 39,124.6 41.4,121 C 46.3,113.5 51.1,105.9 56,98.4 Q 56,98.4 56,98.4 C 38,95.8 18,95.2 0,95.2',
-    'M 0,129 C 14,129 24,127.6 30.5,124.2 Q 37,120.8 42,114 C 45.5,109 48.6,106.4 51,103.4 Q 55,98 47,97 C 34,95.6 18,95.2 0,95.2',
-  ],
-  rest: [
-    'M 62,95.4 L 45,67 L 0,64',
-  ],
-}
-
-// A solid car has one outline from both ends, so the rear shares the front's
-// shoulders: from the foot of the cabin down to the widest point.
-export const REAR: EndArt = {
-  body: [
-    'M 0,135.2 C 12,135 25,134.4 37.5,133.8 C 41,129.2 44.5,124.7 48,120.1 C 53.7,112.9 59.3,105.6 65,98.4 C 72,95.6 80,92.4 88,89.2 Q 88.6,85.7 89.2,82.2 C 90.5,74.8 91.7,67.4 93,60 L 93,44 C 91.8,35.9 90.6,27.7 89.4,19.6 Q 89.1,17.8 88.9,16 L 0,16',
-    'M 0,135.2 C 18,135.2 30,134.2 37,131.2 C 42,129 45,126 48,121.6 C 53.7,113.9 59.3,106.1 65,98.4 C 72,95.6 79,91.6 84,86.4 Q 87,83 88.4,78 C 89.9,72 91.5,66 93,60 L 93,44 C 91.8,35.9 90.6,27.7 89.4,19.6 Q 88.8,16 85,16 L 0,16',
-    'M 0,135.2 C 16,135.2 26,133.2 34,129 C 41,125.2 46,120 50,114.4 C 54.5,109.3 58.7,103.4 64,98.8 C 72,94.5 79,90 84,83.4 Q 87,79 89.4,73.4 C 91.8,68 93,64 93,58 L 93,46 C 93,35 91.6,28.5 90,24 Q 87,16 79,16 L 0,16',
-  ],
-  glass: [
-    'M 0,128.6 C 12,128.5 23,128.2 34.5,127.9 Q 37,124.3 39.6,120.6 C 43.1,115.6 46.5,110.6 50,105.6 Q 50,105.6 50,105.6 C 34,103.4 16,103 0,103',
-    'M 0,128.6 C 16,128.6 26,127.8 33,125.4 Q 37,124 39.6,120.4 C 43.1,115.5 46.5,110.5 50,105.6 Q 50,105.6 50,105.6 C 34,103.4 16,103 0,103',
-    'M 0,128.6 C 13,128.6 22,127.2 28.5,124 Q 34,121 38,116 C 40.5,112.8 43,110.5 45,108.4 Q 48,104.6 41,104 C 30,103.2 15,103 0,103',
-  ],
-  rest: [
-    'M 0,84.6 L 45,84.6',
-    'M 0,52 L 93,52',
-  ],
-}
-
-/** How high the outer side of the tire reaches to meet the body's lower corner. */
-export const tireTop = (corners: number) => between([16, 16, 23], corners)
+/** How far above the floor the outer side of the tire reaches to meet the body's lower corner. */
+export const tireTop = (corners: number) => between([0, 0, 7], corners)
 
 const NUMBER = /-?\d+(?:\.\d+)?/g
 

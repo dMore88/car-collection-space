@@ -1,19 +1,23 @@
-// The coupe's base drawing. Unlike Muscle and SUV (averaged references), the
-// coupe starts from one drawn car: the drawing holds the character, sliders only
-// stretch the distances between its points, and line styles only bend the lines.
+// From sliders to a drawn car, for every type that has its own drawing (see drawings/).
+// The drawing holds the character, sliders only stretch the distances between its
+// points, and line styles only bend the lines.
 //
 // Drawing space: centimeters on the original sheet, x from the front bumper,
 // y from the ground. `warp` takes any point of the sheet to real meters under
 // the current proportions; wheels are placed on top and stay round.
 //
 // sliders → coupeCar → Car (see car.ts) → drawCoupe → outline. The car is the only
-// thing the drawing reads, so the JSON and the drawing can't differ.
+// thing the drawing reads, so the JSON and the drawing can't differ. The names say
+// "coupe" because it came first.
 
 import { BOX_MAX_M, UNIT_M, mToUnits, unitsToM, type Point } from '../../core'
 import { PLAN_KEYS, POINT_KEYS, type BodyKey, type Car, type CarPoint, type PointKey } from './car'
 import { BODY_RANGE, bodyStop, crossedLines, drawBody, groove, moveBody, moveTop, moveWindow, placeBody, withControl, type Body, type BodyControl, type BodyEdits, type Outlines } from './body'
+import { drawingOf, type DrawnType } from './drawings'
+import { COUPE, COUPE_UNITS, DEFAULT_TOP } from './drawings/coupe'
+import type { Drawing, DrawnKey, Seg, XY } from './drawings/drawing'
 import type { Bezier, Check, Geometry, LabHardpoints, Params, Shape } from './model'
-import { DEFAULT_TOP, bodyOutline, cabinRoom, coupePlan, coupeTopView, tireCover, type Top, type TopView } from './plan'
+import { bodyOutline, cabinRoom, coupePlan, coupeTopView, tireCover, type Top, type TopView } from './plan'
 
 /** The coupe adds its own cabin width to the shared proportions. */
 export interface CoupeParams extends Params {
@@ -40,18 +44,7 @@ export const LINE_PARTS: { key: LinePart; label: string }[] = [
 ]
 export const DEFAULT_LINES: Lines = { nose: 5, hood: 5, windshield: 5, roof: 5, tail: 5, cut: 5, corners: 5 }
 
-/** Default proportions in wheel units: the default wheel is exactly one unit. */
-export const COUPE_UNITS: Record<keyof CoupeParams, number> = {
-  wheelbase: 4,
-  frontOverhang: 1.2,
-  rearOverhang: 1.4,
-  rideHeight: 0.25,
-  bodyHeight: 1.2,
-  cabinHeight: 0.55,
-  width: 2.7,
-  cabinWidth: 1.9,
-  wheelDiameter: 1,
-}
+export { COUPE_UNITS }
 
 /** Editor range and step per slider, wheel units. */
 export const COUPE_RANGE: Record<keyof CoupeParams, { min: number; max: number; step: number }> = {
@@ -108,14 +101,11 @@ export function settle(u: Units): Units {
 
 // ── Sheet → meters ───────────────────────────────────────────────────────
 
-const SHEET = { front: 85, wheelbase: 285, rear: 101.2, ride: 16, belt: 98, roof: 135.2, halfWidth: 93, halfCabin: 65 }
-const REAR_AXLE = SHEET.front + SHEET.wheelbase
-export const SHEET_LENGTH = REAR_AXLE + SHEET.rear
-
-const sheetU = (x: number) =>
-  x <= SHEET.front ? x / SHEET.front : x <= REAR_AXLE ? 1 + (x - SHEET.front) / SHEET.wheelbase : 2 + (x - REAR_AXLE) / SHEET.rear
-const sheetV = (y: number) =>
-  y <= SHEET.belt ? (y - SHEET.ride) / (SHEET.belt - SHEET.ride) : 1 + (y - SHEET.belt) / (SHEET.roof - SHEET.belt)
+type Sheet = Drawing['sheet']
+/** 0 at the front bumper, 1 and 2 at the axles, 3 at the rear bumper. */
+const sheetU = ({ front, wheelbase, rear }: Sheet, x: number) =>
+  x <= front ? x / front : x <= front + wheelbase ? 1 + (x - front) / wheelbase : 2 + (x - front - wheelbase) / rear
+const sheetV = ({ ride, belt, roof }: Sheet, y: number) => (y <= belt ? (y - ride) / (belt - ride) : 1 + (y - belt) / (roof - belt))
 
 export interface Warp {
   x: (x: number) => number
@@ -124,52 +114,37 @@ export interface Warp {
   z: (z: number, y: number) => number
 }
 
-export function warp(p: CoupeParams): Warp {
-  const body = p.width / 2 / SHEET.halfWidth
+/** Takes the sheet of a drawing to meters. */
+export function warp(p: CoupeParams, { sheet }: Drawing = COUPE): Warp {
+  const { halfCabin, halfWidth, shoulder } = sheet
+  const body = p.width / 2 / halfWidth
   const cabin = p.cabinWidth / 2
   return {
     x: (x) => {
-      const u = sheetU(x)
+      const u = sheetU(sheet, x)
       return u <= 1 ? u * p.frontOverhang : u <= 2 ? p.frontOverhang + (u - 1) * p.wheelbase : p.frontOverhang + p.wheelbase + (u - 2) * p.rearOverhang
     },
     y: (y) => {
-      const v = sheetV(y)
+      const v = sheetV(sheet, y)
       return v <= 1 ? p.rideHeight + v * p.bodyHeight : p.rideHeight + p.bodyHeight + (v - 1) * p.cabinHeight
     },
     // Lamps, grille and bumpers follow the body width, windows and roof the cabin
     // width; the shoulder between them blends from one to the other.
     z: (z, y) => {
       const low = z * body
-      const t = Math.min(1, Math.max(0, (y - 88) / 7))
+      const t = Math.min(1, Math.max(0, (y - shoulder.from) / shoulder.over))
       if (t === 0) return low
-      const { halfCabin, halfWidth } = SHEET
       const high = z <= halfCabin ? (z / halfCabin) * cabin : cabin + ((z - halfCabin) / (halfWidth - halfCabin)) * (p.width / 2 - cabin)
       return low + (high - low) * t
     },
   }
 }
 
+/** The same, for a car that is already drawn. */
+export const warpOf = (g: CoupeGeometry) => warp(g.params, drawingOf(g.car.archetype))
+
 // ── Outline ──────────────────────────────────────────────────────────────
 
-type XY = [number, number]
-/** A line [a, b] or a cubic [a, handle, handle, b]. */
-type Seg = [XY, XY] | [XY, XY, XY, XY]
-
-// The car's points as drawn: bending a line never moves one of them. The other two,
-// the deck start and the tail cut, come from the tail cut control (see coupeCar).
-const FRONT_LOW: XY = [8, 17.4]
-const NOSE: XY = [0, 54]
-const HOOD_FRONT: XY = [27, 75]
-const COWL: XY = [153, 97]
-const ROOF_START: XY = [219, 129.8]
-const ROOF_TOP: XY = [261, 135.2]
-const TAIL_TOP: XY = [456, 102.8]
-const REAR: XY = [471.2, 72]
-const REAR_LOW: XY = [459.5, 17.4]
-type DrawnKey = Exclude<PointKey, 'deckStart' | 'tailCut'>
-const DRAWN: Record<DrawnKey, XY> = {
-  frontChin: FRONT_LOW, frontBumper: NOSE, hoodFront: HOOD_FRONT, cowl: COWL, roofStart: ROOF_START, roofEnd: ROOF_TOP, tailTop: TAIL_TOP, rearBumper: REAR, rearChin: REAR_LOW,
-}
 /** The points each part runs between. */
 const SPANS: Record<LinePart, DrawnKey[]> = {
   nose: ['frontChin', 'frontBumper', 'hoodFront'],
@@ -177,55 +152,6 @@ const SPANS: Record<LinePart, DrawnKey[]> = {
   windshield: ['cowl', 'roofStart'],
   roof: ['roofStart', 'roofEnd', 'tailTop'],
   tail: ['tailTop', 'rearBumper', 'rearChin'],
-}
-
-/** The drawing without its tail cut (5) and its two ends (0 and 10). */
-interface Bends {
-  straight: Seg[]
-  drawn: Seg[]
-  curved: Seg[]
-}
-
-const ROOF_FRONT: Seg = [ROOF_START, [232, 133.4], [246, 135.2], ROOF_TOP]
-const PARTS: Record<LinePart, Bends> = {
-  nose: {
-    straight: [[FRONT_LOW, NOSE], [NOSE, HOOD_FRONT]],
-    drawn: [[FRONT_LOW, [1.4, 41]], [[1.4, 41], NOSE], [NOSE, [8, 65.4]], [[8, 65.4], HOOD_FRONT]],
-    curved: [[FRONT_LOW, [3, 26], [0, 40], NOSE], [NOSE, [0, 65], [11, 71], HOOD_FRONT]],
-  },
-  hood: {
-    straight: [[HOOD_FRONT, COWL]],
-    drawn: [[HOOD_FRONT, [57, 85.6], [103, 92.8], COWL]],
-    curved: [[HOOD_FRONT, [48, 89], [100, 96.4], COWL]],
-  },
-  windshield: {
-    straight: [[COWL, ROOF_START]],
-    drawn: [[COWL, [175, 110], [197, 123.6], ROOF_START]],
-    curved: [[COWL, [166, 112], [190, 125.4], ROOF_START]],
-  },
-  roof: {
-    straight: [[ROOF_START, ROOF_TOP], [ROOF_TOP, TAIL_TOP]],
-    drawn: [ROOF_FRONT, [ROOF_TOP, [302, 135.2], [395, 116.5], TAIL_TOP]],
-    curved: [ROOF_FRONT, [ROOF_TOP, [325, 135.2], [402, 122], TAIL_TOP]],
-  },
-  tail: {
-    straight: [[TAIL_TOP, REAR], [REAR, REAR_LOW]],
-    drawn: [[TAIL_TOP, [464.5, 92.5]], [[464.5, 92.5], REAR], [REAR, [468.6, 44]], [[468.6, 44], REAR_LOW]],
-    curved: [[TAIL_TOP, [465, 99], [471.2, 88], REAR], [REAR, [471.2, 50], [468, 30], REAR_LOW]],
-  },
-}
-
-/**
- * Where simpler versions are cut so all three have the same pieces to blend:
- * [segment, position along it], last segment first. Nose and tail cut at the
- * height of the drawing's own corners (given as points), so a corner slides in or out, never up or down.
- */
-const CUTS: Record<LinePart, { pieces: number; at: [segment: number, where: { t: number } | { corner: XY }][] }> = {
-  nose: { pieces: 4, at: [[1, { corner: [8, 65.4] }], [0, { corner: [1.4, 41] }]] },
-  hood: { pieces: 1, at: [] },
-  windshield: { pieces: 1, at: [] },
-  roof: { pieces: 3, at: [[1, { t: 0.7 }]] },
-  tail: { pieces: 4, at: [[1, { corner: [468.6, 44] }], [0, { corner: [464.5, 92.5] }]] },
 }
 
 /** Position along a curve that only climbs or only falls, at a given height. */
@@ -239,11 +165,6 @@ function atHeight(b: Bezier, y: number): number {
   }
   return (lo + hi) / 2
 }
-
-// The tail cut, at its drawn depth: the roof settles into a small lip…
-const LIP: Seg[] = [[ROOF_TOP, [297, 135.2], [349, 122.8], [397, 109.6]], [[397, 109.6], [415, 104.8], [435, 102.8], TAIL_TOP]]
-// …and the panel under it moves in, from the first point to the second.
-const NOTCH: [XY, XY] = [[464.5, 92.5], [454, 91.6]]
 
 const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 const gap = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y)
@@ -277,7 +198,7 @@ const plus = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y })
 const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y
 
 /** The lines between the car's drawn points, before the tail cut. */
-function bentLines(points: Record<DrawnKey, Point>, lines: Record<LinePart, number>, w: Warp) {
+function bentLines(points: Record<DrawnKey, Point>, lines: Record<LinePart, number>, w: Warp, { points: DRAWN, lines: PARTS, cuts: CUTS, tailCut }: Drawing) {
   // Where the sliders put a sheet point, plus how far the car's own points were
   // moved from there: that move fades from one point to the next.
   const moved = (k: DrawnKey) => minus(points[k], { x: w.x(DRAWN[k][0]), y: w.y(DRAWN[k][1]) })
@@ -322,17 +243,20 @@ function bentLines(points: Record<DrawnKey, Point>, lines: Record<LinePart, numb
   const roof = parts.find((p) => p.part === 'roof')!.segments
   const tail = parts.find((p) => p.part === 'tail')!.segments
 
+  // Without a tail cut of its own, the drawing already has its trunk and tail.
+  if (!tailCut) return { parts, roof, tail, lip: null, notch: null }
   // The full lip: how far it moves the roof line, handle by handle.
   const smooth = pieces('roof', PARTS.roof.drawn).slice(1)
+  const [ROOF_TOP, TAIL_TOP] = [DRAWN.roofEnd, DRAWN.tailTop]
   const [ax, bx] = [w.x(ROOF_TOP[0]), w.x(TAIL_TOP[0])]
   const onRoof = (q: XY): Point => plus({ x: ax + ((q[0] - ROOF_TOP[0]) / (TAIL_TOP[0] - ROOF_TOP[0])) * (bx - ax), y: w.y(q[1]) }, nudge(q, 'roofEnd', 'tailTop'))
-  const lip = LIP.map((s, i): Bezier => {
+  const lip = tailCut.lip.map((s, i): Bezier => {
     const [p0, c1, c2, p1] = s.map(onRoof)
     const from = smooth[i]
     return { p0: minus(p0, from.p0), c1: minus(c1, from.c1), c2: minus(c2, from.c2), p1: minus(p1, from.p1) }
   })
   // The drawn notch: where the panel under the lip moves in to.
-  const [n0, n1] = NOTCH.map(([x, y]): Point => ({ x: w.x(x), y: w.y(y) }))
+  const [n0, n1] = tailCut.notch.map(([x, y]): Point => ({ x: w.x(x), y: w.y(y) }))
   return { parts, roof, tail, lip, notch: minus(n1, n0) }
 }
 
@@ -344,17 +268,15 @@ function rawParts(car: Car, bent: ReturnType<typeof bentLines>): OutlinePart[] {
 
   // The deck start pulls the roof line into its lip; any other move spreads evenly.
   const e = minus(deckStart, roof[1].p1)
-  const full = lip[0].p1
-  const k = dot(e, full) / dot(full, full)
-  const rest = minus(e, { x: full.x * k, y: full.y * k })
-  const pull = (b: Bezier, l: Bezier, f: [number, number, number, number]): Bezier => ({
-    p0: shift(shift(b.p0, l.p0, k), rest, f[0]),
-    c1: shift(shift(b.c1, l.c1, k), rest, f[1]),
-    c2: shift(shift(b.c2, l.c2, k), rest, f[2]),
-    p1: shift(shift(b.p1, l.p1, k), rest, f[3]),
-  })
-  roof[1] = pull(roof[1], lip[0], [0, 1 / 3, 2 / 3, 1])
-  roof[2] = pull(roof[2], lip[1], [1, 2 / 3, 1 / 3, 0])
+  const full = lip?.[0].p1
+  const k = full ? dot(e, full) / dot(full, full) : 0
+  const rest = full ? minus(e, { x: full.x * k, y: full.y * k }) : e
+  const pull = (b: Bezier, l: Bezier | undefined, f: [number, number, number, number]): Bezier => {
+    const at = (q: 'p0' | 'c1' | 'c2' | 'p1', i: number) => shift(l ? shift(b[q], l[q], k) : b[q], rest, f[i])
+    return { p0: at('p0', 0), c1: at('c1', 1), c2: at('c2', 2), p1: at('p1', 3) }
+  }
+  roof[1] = pull(roof[1], lip?.[0], [0, 1 / 3, 2 / 3, 1])
+  roof[2] = pull(roof[2], lip?.[1], [1, 2 / 3, 1 / 3, 0])
 
   // The tail cut moves in or out and takes the panel around it along.
   const [a, b] = tail
@@ -409,15 +331,15 @@ const alongStops = (x: number, length: number): [min: number, max: number] => {
 }
 
 /** Where the sizes and the lines put the side points, before any of them moves. */
-export function restingPoints(p: CoupeParams, lines: Lines = DEFAULT_LINES): Record<PointKey, Point> {
-  const w = warp(p)
-  const drawn = Object.fromEntries(Object.entries(DRAWN).map(([k, [x, y]]) => [k, { x: w.x(x), y: w.y(y) }])) as Record<DrawnKey, Point>
-  const bent = bentLines(drawn, lines, w)
+export function restingPoints(p: CoupeParams, lines: Lines = DEFAULT_LINES, d: Drawing = COUPE): Record<PointKey, Point> {
+  const w = warp(p, d)
+  const drawn = Object.fromEntries(Object.entries(d.points).map(([k, [x, y]]) => [k, { x: w.x(x), y: w.y(y) }])) as Record<DrawnKey, Point>
+  const bent = bentLines(drawn, lines, w, d)
   const depth = lines.cut / (LINE_MAX / 2)
   return {
     ...drawn,
-    deckStart: shift(bent.roof[1].p1, bent.lip[0].p1, Math.min(1, depth)), // the lip stays small; only the notch gets deeper
-    tailCut: shift(bent.tail[0].p1, bent.notch, depth),
+    deckStart: bent.lip ? shift(bent.roof[1].p1, bent.lip[0].p1, Math.min(1, depth)) : bent.roof[1].p1, // the lip stays small; only the notch gets deeper
+    tailCut: bent.notch ? shift(bent.tail[0].p1, bent.notch, depth) : bent.tail[0].p1,
   }
 }
 
@@ -435,9 +357,10 @@ export function stopsOf(g: CoupeGeometry, rest: Record<PointKey, Point>, k: Poin
 }
 
 /** Puts the car's points where the sliders and line controls say. */
-export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}): Car {
+export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}, type: DrawnType = 'coupe'): Car {
+  const d = drawingOf(type)
   const { nose, hood, windshield, roof, tail, corners } = lines
-  const spots = restingPoints(p, lines)
+  const spots = restingPoints(p, lines, d)
   const edit = (k: string) => (edits as Record<string, number | undefined>)[k]
   // Nothing on the center line passes a bumper.
   const along = (k: PointKey) => {
@@ -451,7 +374,7 @@ export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top 
   })
   const car: Car = {
     schema: 2,
-    archetype: 'coupe',
+    archetype: type,
     points: Object.fromEntries(POINT_KEYS.map((k) => [k, place(k)])) as Record<PointKey, CarPoint>,
     lines: { nose, hood, windshield, roof, tail },
     sizes: {
@@ -463,7 +386,7 @@ export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top 
       bodyWidth: p.width,
       cabinWidth: p.cabinWidth,
     },
-    plan: coupePlan(p, top),
+    plan: coupePlan(p, top, d),
   }
   const { body, widestY } = placeBody(car, outlinesOf(car), edits)
   for (const k of PLAN_KEYS) car.plan![k].y = widestY[k]
@@ -474,6 +397,7 @@ export function coupeCar(p: CoupeParams, lines: Lines = DEFAULT_LINES, top: Top 
 interface SideOutline {
   p: CoupeParams
   w: Warp
+  d: Drawing
   bent: ReturnType<typeof bentLines>
   /** Corners still sharp. */
   raw: OutlinePart[]
@@ -485,10 +409,11 @@ function sideOutline(car: Car): SideOutline {
   const known = sides.get(car)
   if (known) return known
   const p = coupeParams(car)
-  const w = warp(p)
-  const bent = bentLines(car.points, car.lines, w)
+  const d = drawingOf(car.archetype)
+  const w = warp(p, d)
+  const bent = bentLines(car.points, car.lines, w, d)
   const raw = rawParts(car, bent)
-  const out = { p, w, bent, raw, samples: sample(raw) }
+  const out = { p, w, d, bent, raw, samples: sample(raw) }
   sides.set(car, out)
   return out
 }
@@ -516,7 +441,7 @@ export function coupeParams({ points, sizes }: Car): CoupeParams {
 
 /** The line controls of a car. Corners is what most points have, for what they don't cover: front, rear and details. */
 function coupeLines(car: Car, { tail, notch }: ReturnType<typeof bentLines>): Lines {
-  const depth = dot(minus(car.points.tailCut, tail[0].p1), notch) / dot(notch, notch)
+  const depth = notch ? dot(minus(car.points.tailCut, tail[0].p1), notch) / dot(notch, notch) : 1
   const corners = POINT_KEYS.map((k) => car.points[k].round).sort((a, b) => a - b)[(POINT_KEYS.length - 1) / 2]
   return { ...car.lines, cut: Math.round(((depth * LINE_MAX) / 2) * 1e4) / 1e4, corners }
 }
@@ -685,32 +610,36 @@ export interface CoupeGeometry extends Geometry {
   plain: Body
 }
 
-/** The base drawing as normalized hardpoints, to compare it with real cars. */
-export const COUPE_SHAPE: Shape = {
-  nose: sheetV(NOSE[1]),
-  hood: { u: sheetU(HOOD_FRONT[0]), v: sheetV(HOOD_FRONT[1]) },
-  cowl: { u: sheetU(COWL[0]), v: sheetV(COWL[1]) },
-  roofStart: sheetU(ROOF_START[0]),
-  roofEnd: sheetU(ROOF_TOP[0]),
-  tail: { u: sheetU(TAIL_TOP[0]), v: sheetV(TAIL_TOP[1]) },
-  rear: sheetV(REAR[1]),
+/** A base drawing as normalized hardpoints, to compare it with real cars. */
+export function shapeOf({ sheet, points: p }: Drawing): Shape {
+  const [u, v] = [(q: XY) => sheetU(sheet, q[0]), (q: XY) => sheetV(sheet, q[1])]
+  return {
+    nose: v(p.frontBumper),
+    hood: { u: u(p.hoodFront), v: v(p.hoodFront) },
+    cowl: { u: u(p.cowl), v: v(p.cowl) },
+    roofStart: u(p.roofStart),
+    roofEnd: u(p.roofEnd),
+    tail: { u: u(p.tailTop), v: v(p.tailTop) },
+    rear: v(p.rearBumper),
+  }
 }
+export const COUPE_SHAPE = shapeOf(COUPE)
 
 /**
  * Side windows: the windshield and roof lines moved inward by the pillar, down to
  * the beltline. They follow every bend because they are made from the outline.
  */
-function sideWindow(raw: OutlinePart[], w: Warp): { window: Point[]; pillarTop: Point } {
+function sideWindow(raw: OutlinePart[], w: Warp, { sheet, points, window: glass }: Drawing): { window: Point[]; pillarTop: Point } {
   const top = sample(raw.filter((x) => x.part === 'windshield' || x.part === 'roof'))
-  const sill = w.y(SHEET.belt)
-  const [crown, tip] = [w.x(ROOF_TOP[0]), w.x(356)]
+  const sill = w.y(sheet.belt)
+  const [crown, tip] = [w.x(points.roofEnd[0]), w.x(glass.tip)]
   const inset: Point[] = []
   for (let i = 1; i < top.length - 1; i++) {
     const [a, b, c] = [top[i - 1], top[i], top[i + 1]]
     const len = gap(a, c)
     if (len < 1e-9) continue
     // The rear pillar is thicker than the windshield frame.
-    const d = 0.05 + 0.035 * Math.min(1, Math.max(0, (b.x - crown) / (tip - crown)))
+    const d = 0.05 + glass.rearPillar * Math.min(1, Math.max(0, (b.x - crown) / (tip - crown)))
     const p = { x: b.x + ((c.y - a.y) / len) * d, y: b.y - ((c.x - a.x) / len) * d }
     if (p.y <= sill || p.x > tip) continue
     if (inset.length && p.x <= inset[inset.length - 1].x) continue
@@ -719,34 +648,34 @@ function sideWindow(raw: OutlinePart[], w: Warp): { window: Point[]; pillarTop: 
   const p0 = inset[0]
   const p1 = inset[1]
   const start = { x: p0.x - ((p0.y - sill) * (p1.x - p0.x)) / Math.max(1e-6, p1.y - p0.y), y: sill }
-  const window = [start, ...inset, { x: w.x(342), y: w.y(102.4) }]
-  const px = w.x(274)
+  const window = [start, ...inset, { x: w.x(glass.foot[0]), y: w.y(glass.foot[1]) }]
+  const px = w.x(glass.pillarTop)
   const k = inset.findIndex((p) => p.x >= px)
   const pillarTop = k > 0 ? lerp(inset[k - 1], inset[k], (px - inset[k - 1].x) / (inset[k].x - inset[k - 1].x)) : p0
   return { window, pillarTop }
 }
 
 /** Muscle and SUV have no cabin width; a coupe without one keeps the drawing's ratio. */
-export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}): CoupeGeometry =>
-  drawCoupe(coupeCar({ ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }, lines, top, edits))
+export const buildCoupe = (params: Params & { cabinWidth?: number }, lines: Lines = DEFAULT_LINES, top: Top = DEFAULT_TOP, edits: PointEdits & BodyEdits = {}, type: DrawnType = 'coupe'): CoupeGeometry =>
+  drawCoupe(coupeCar({ ...params, cabinWidth: params.cabinWidth ?? (params.width * COUPE_UNITS.cabinWidth) / COUPE_UNITS.width }, lines, top, edits, type))
 
 /** The same car with one body anchor at another place. Quick: the outlines don't depend on it, so they are not drawn again. */
 export function moveAnchor(g: CoupeGeometry, k: BodyControl, v: number): CoupeGeometry {
   const car = withControl(g.car, g.plain, k, v)
   const both = moveBody(car, g.plain)
-  const { p, w, raw } = sideOutline(g.car)
-  const side = sideWindow(raw, w)
+  const { p, w, d, raw } = sideOutline(g.car)
+  const side = sideWindow(raw, w, d)
   return { ...g, car, params: p, window: side.window.map((q) => moveWindow(q, both)), pillarTop: moveWindow(side.pillarTop, both), top: moveTop(coupeTopView(g.car), both), ...both }
 }
 
 /** Everything the page draws, read from the car alone. */
 export function drawCoupe(car: Car): CoupeGeometry {
-  const { p, w, bent, raw, samples } = sideOutline(car)
+  const { p, w, d, bent, raw, samples } = sideOutline(car)
   const drawn = roundCorners(raw, car.points)
   const soft = POINT_KEYS.some((k) => between(SOFTEN_M, car.points[k].round) > 0)
   const parts = soft ? soften(withSill(drawn, p), car.points) : drawn
   const both = drawBody(car, outlinesOf(car))
-  const side = sideWindow(raw, w)
+  const side = sideWindow(raw, w, d)
   const spot = (k: PointKey): Point => ({ x: car.points[k].x, y: car.points[k].y })
   const hardpoints: LabHardpoints = {
     frontBumper: spot('frontBumper'),
@@ -769,7 +698,7 @@ export function drawCoupe(car: Car): CoupeGeometry {
   return {
     car,
     params: p,
-    shape: COUPE_SHAPE,
+    shape: shapeOf(d),
     hardpoints,
     outline: parts.flatMap((x) => x.segments),
     samples,
@@ -821,7 +750,7 @@ const PART_OF: Record<PointKey, LinePart> = {
 }
 
 /** Points that crossed another one: the outline goes front to back, up to the roof and down again. */
-export function crossedPoints({ points: p, sizes: s }: Car): PointKey[] {
+export function crossedPoints({ archetype, points: p, sizes: s }: Car): PointKey[] {
   const out = new Set<PointKey>()
   const near = 1e-4 // JSON is rounded to this
   const rising = (axis: 'x' | 'y', keys: PointKey[]) =>
@@ -830,7 +759,12 @@ export function crossedPoints({ points: p, sizes: s }: Car): PointKey[] {
     })
   rising('x', ['frontBumper', 'hoodFront', 'cowl', 'roofStart', 'roofEnd', 'deckStart', 'tailTop'])
   rising('y', ['frontChin', 'frontBumper', 'hoodFront', 'cowl', 'roofStart', 'roofEnd'])
-  rising('y', ['rearChin', 'rearBumper', 'tailCut', 'tailTop', 'deckStart', 'roofEnd'])
+  // A trunk may kick up at its end, higher than where it starts; a coupe's roof only falls.
+  if (archetype === 'coupe') rising('y', ['rearChin', 'rearBumper', 'tailCut', 'tailTop', 'deckStart', 'roofEnd'])
+  else {
+    rising('y', ['rearChin', 'rearBumper', 'tailCut', 'tailTop', 'roofEnd'])
+    rising('y', ['tailCut', 'deckStart', 'roofEnd'])
+  }
   const r = s.wheelDiameter / 2
   const arch = Math.sqrt(Math.max(0, (r + ARCH_GAP) ** 2 - (s.rideHeight - r) ** 2))
   const rearAxle = s.frontAxleX + s.wheelbase

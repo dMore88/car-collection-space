@@ -26,6 +26,7 @@ export { coupeViews, type CoupeViews, type HalfPoint, type ProfilePoint, type Si
 export { BODY_KEYS, CAR_LINES, CAR_SIZES, PLAN_KEYS, POINT_KEYS, isCar, type BodyKey, type BodyPoint, type Car, type CarLine, type CarPoint, type CarSize, type PlanKey, type PlanPoint, type PointKey } from './car'
 export { checkArchetype } from './checkArchetype'
 export { COUPE_UNITS, POINT_RANGE, coupeCar, coupeParams, drawCoupe, paramsFromUnits, type PointControl, type PointEdits } from './coupe'
+export { DRAWINGS, type DrawnType } from './drawings'
 export { DEFAULT_TOP, coupePlan, coupeTopView, type Top, type TopKey, type TopPoint, type TopView } from './plan'
 export { BODY_RANGE, CUTS, ROWS, type BodyControl, type BodyEdits, type Row, type XYZ } from './body'
 export { bodyForLab3D, type BodyFor3D } from './surface'

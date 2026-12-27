@@ -11,6 +11,7 @@
 import type { Point } from '../../core'
 import { BODY_KEYS, PLAN_KEYS, type BodyKey, type BodyPoint, type Car, type PlanKey } from './car'
 import { coupeParams } from './coupe'
+import { drawingOf } from './drawings'
 import { coupePlan, halfWidthAt, type TopPoint, type TopView } from './plan'
 
 export type XYZ = [x: number, y: number, z: number]
@@ -20,63 +21,7 @@ export type Row = (typeof ROWS)[number]
 const [CENTER, ROOF_EDGE, WINDOW_BASE, SHOULDER, WIDEST, TUCK, SILL, BOTTOM] = [0, 1, 2, 3, 4, 5, 6, 7]
 export const CUTS = ['noseFace', 'noseCorner', 'hoodFront', 'frontAxle', 'frontArchEnd', 'windshieldBase', 'roofStart', 'roofEnd', 'rearRoof', 'rearAxle', 'rearArchEnd', 'tailTop', 'tailCorner', 'tailFace'] as const
 
-// ── The drawing ──────────────────────────────────────────────────────────
-
-// The approved coupe, in meters: one row per cut, front to back, and in it the eight
-// lines from the center of the roof down to the center of the floor.
-const DRAWN: XYZ[][] = [
-  [[0.053, 0.5861, 0], [0.056, 0.58, 0.17], [0.062, 0.567, 0.27], [0.062, 0.545, 0.34], [0.04, 0.5, 0.367], [0.052, 0.35, 0.35], [0.082, 0.205, 0.32], [0.0712, 0.1704, 0]], // nose face
-  [[0.15, 0.6542, 0], [0.15, 0.64, 0.215], [0.146, 0.625, 0.345], [0.135, 0.605, 0.49], [0.094, 0.508, 0.5084], [0.108, 0.345, 0.5], [0.142, 0.19, 0.47], [0.15, 0.166, 0]], // nose corner
-  [[0.2401, 0.7015, 0], [0.25, 0.7, 0.25], [0.29, 0.7105, 0.43], [0.36, 0.7085, 0.742], [0.4, 0.518, 0.8094], [0.4, 0.335, 0.8], [0.4, 0.182, 0.77], [0.36, 0.16, 0]], // hood front
-  [[0.756, 0.8291, 0], [0.756, 0.825, 0.32], [0.756, 0.813, 0.475], [0.756, 0.785, 0.758], [0.756, 0.53, 0.8505], [0.756, 0.335, 0.838], [0.756, 0.18, 0.812], [0.756, 0.1575, 0]], // front axle
-  [[1.13, 0.8816, 0], [1.13, 0.875, 0.4], [1.13, 0.866, 0.525], [1.13, 0.8, 0.738], [1.13, 0.54, 0.8483], [1.13, 0.335, 0.822], [1.13, 0.18, 0.8], [1.13, 0.1575, 0]], // front arch end
-  [[1.3573, 0.9043, 0], [1.475, 0.9035, 0.505], [1.505, 0.893, 0.56], [1.47, 0.812, 0.715], [1.45, 0.545, 0.7991], [1.45, 0.335, 0.77], [1.45, 0.18, 0.765], [1.45, 0.1575, 0]], // windshield base
-  [[1.9408, 1.2097, 0], [2.03, 1.176, 0.362], [1.99, 0.9135, 0.597], [1.95, 0.815, 0.686], [1.92, 0.548, 0.741], [1.92, 0.335, 0.722], [1.92, 0.18, 0.728], [1.92, 0.1575, 0]], // roof start
-  [[2.3122, 1.26, 0], [2.36, 1.203, 0.396], [2.35, 0.9135, 0.592], [2.35, 0.818, 0.704], [2.35, 0.548, 0.7859], [2.35, 0.335, 0.762], [2.35, 0.18, 0.758], [2.35, 0.1575, 0]], // roof end
-  [[2.82, 1.1974, 0], [2.92, 1.125, 0.352], [2.9, 0.9135, 0.573], [2.9, 0.822, 0.742], [2.9, 0.545, 0.8493], [2.9, 0.335, 0.824], [2.9, 0.18, 0.8], [2.9, 0.1575, 0]], // rear roof
-  [[3.3, 1.0803, 0], [3.3, 1.032, 0.428], [3.29, 0.912, 0.556], [3.276, 0.82, 0.752], [3.276, 0.542, 0.8505], [3.276, 0.335, 0.836], [3.276, 0.18, 0.806], [3.276, 0.1575, 0]], // rear axle
-  [[3.8, 0.9685, 0], [3.68, 0.945, 0.5], [3.67, 0.9, 0.56], [3.65, 0.818, 0.735], [3.64, 0.542, 0.838], [3.64, 0.335, 0.822], [3.64, 0.18, 0.788], [3.64, 0.1575, 0]], // rear arch end
-  [[4.0255, 0.9582, 0], [4.005, 0.946, 0.34], [3.965, 0.915, 0.48], [3.915, 0.828, 0.65], [3.88, 0.548, 0.7773], [3.88, 0.34, 0.755], [3.87, 0.185, 0.725], [3.88, 0.163, 0]], // tail top
-  [[4.0081, 0.8545, 0], [3.998, 0.845, 0.34], [3.985, 0.828, 0.46], [3.985, 0.768, 0.61], [3.979, 0.56, 0.7047], [3.965, 0.345, 0.69], [3.945, 0.19, 0.655], [3.99, 0.168, 0]], // tail corner
-  [[4.158, 0.6738, 0], [4.136, 0.668, 0.27], [4.112, 0.652, 0.38], [4.098, 0.62, 0.445], [4.094, 0.56, 0.462], [4.083, 0.35, 0.445], [4.04, 0.2, 0.42], [4.056, 0.1704, 0]], // tail face
-]
-// How sharp every point is: along its line, then across it. 0 is soft, 1 is a corner.
-const ALONG = [
-  [0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4],
-  [0, 0.3, 0.3, 0.3, 0.6, 0.3, 0.3, 0.3],
-  [0, 0.6, 0.6, 0.6, 0.3, 0.18, 0.18, 0.18],
-  [0, 0, 0, 0, 0, 0, 0, 0],
-  [0, 0, 0, 0, 0, 0, 0, 0],
-  [1, 0.7, 0.7, 0.7, 0, 0.21, 0.21, 0.21],
-  [0.1, 0.4, 0.4, 0.4, 0, 0.12, 0.12, 0.12],
-  [0, 0, 0, 0, 0.2, 0, 0, 0],
-  [0, 0.2, 0.2, 0.2, 0.06, 0.06, 0.06, 0.06],
-  [0, 0, 0, 0, 0, 0, 0, 0],
-  [0, 0, 0, 0, 0, 0, 0, 0],
-  [1, 1, 1, 1, 0, 0.4, 0.4, 0.4],
-  [1, 1, 1, 1, 0, 0.6, 0.6, 0.6],
-  [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6],
-]
-const ACROSS = [
-  [0, 0, 0.2, 0.3, 0.2, 0.3, 0.8, 0],
-  [0, 0, 0.3, 0.4, 0.2, 0.3, 0.8, 0],
-  [0, 0, 0.5, 0.6, 0.1, 0.2, 0.8, 0],
-  [0, 0, 0.5, 0.5, 0, 0.1, 0.8, 0],
-  [0, 0.1, 0.5, 0.4, 0, 0.1, 0.8, 0],
-  [0, 0.5, 0.6, 0.3, 0, 0.2, 0.8, 0],
-  [0, 0.6, 0.7, 0.3, 0, 0.2, 0.8, 0],
-  [0, 0.6, 0.7, 0.3, 0, 0.2, 0.8, 0],
-  [0, 0.6, 0.7, 0.4, 0, 0.1, 0.8, 0],
-  [0, 0.5, 0.5, 0.5, 0, 0.1, 0.8, 0],
-  [0, 0.4, 0.3, 0.5, 0, 0.1, 0.8, 0],
-  [0, 0.3, 0.3, 0.6, 0.1, 0.2, 0.8, 0],
-  [0, 0.2, 0.2, 0.6, 0.2, 0.3, 0.8, 0],
-  [0, 0, 0.2, 0.4, 0.2, 0.3, 0.8, 0],
-]
-
-/** The drawn coupe's own sizes, in meters: what the tables above are measured on. */
-const BASE = { front: 0.756, wheelbase: 2.52, rear: 0.882, ride: 0.1575, body: 0.756, cabin: 0.3465, cabinWidth: 1.197 }
-const LAST = DRAWN.length - 1
+const LAST = CUTS.length - 1
 
 // ── Anchors ──────────────────────────────────────────────────────────────
 
@@ -89,11 +34,6 @@ const SEAT: Record<BodyKey, [row: number, cut: number]> = {
 const PLAN_CUT: Record<PlanKey, number> = { front: 1, middle: 6, rear: 12 }
 /** Between which cuts a line follows its anchors. Without ends, the whole line does. */
 const REACH: { row: number; from?: number; to?: number }[] = [{ row: ROOF_EDGE, from: 2, to: 12 }, { row: SHOULDER, from: 0, to: 13 }, { row: TUCK }]
-
-/** Round as drawn, per anchor. */
-export const BODY_ROUND: Record<BodyKey, number> = {
-  windshieldFoot: 5, windshieldTop: 4, rearWindowTop: 4, rearWindowFoot: 6, shoulderFront: 5, shoulderMiddle: 7, shoulderRear: 5, tuckFront: 7, tuckMiddle: 8, tuckRear: 7,
-}
 
 export type BodyControl = `${BodyKey}:${'x' | 'y' | 'z' | 'round'}` | `${PlanKey}Y`
 /** Moves from where the other sliders put the anchor, in centimeters (back, up and out are positive); round from 0 to 10. */
@@ -161,10 +101,11 @@ const PUSH: Record<number, readonly [number, number]> = { 9: [0.5, 0.2], 10: [0.
 /** How much of the cabin width, against the body width, the roof edge and window base follow. */
 const CABIN = [0, 0, 0, 0.3, 0.6, 1, 1, 1, 1, 1, 1, 0.5, 0, 0]
 
-const planOf = (car: Car) => coupePlan(coupeParams(car))
+const planOf = (car: Car) => coupePlan(coupeParams(car), undefined, drawingOf(car.archetype))
 
 function autoGrid(car: Car, { side, top }: Outlines): XYZ[][] {
   const { points: p, sizes: s } = car
+  const { grid: DRAWN, base: BASE, trunkCut } = drawingOf(car.archetype).body
   const plan = car.plan ?? planOf(car)
   const front = s.frontAxleX
   const rear = front + s.wheelbase
@@ -179,7 +120,7 @@ function autoGrid(car: Car, { side, top }: Outlines): XYZ[][] {
   const drawnX = (cut: number, row: number) => X(DRAWN[cut][row][0])
 
   // Center line: the side points themselves, and the outline between them.
-  const at: [cut: number, x: number, y?: number][] = [[-1, 0], [2, p.hoodFront.x, p.hoodFront.y], [5, p.cowl.x, p.cowl.y], [6, p.roofStart.x, p.roofStart.y], [7, p.roofEnd.x, p.roofEnd.y], [11, p.tailTop.x, p.tailTop.y], [12, p.tailCut.x, p.tailCut.y], [13, p.rearBumper.x, p.rearBumper.y]]
+  const at: [cut: number, x: number, y?: number][] = [[-1, 0], [2, p.hoodFront.x, p.hoodFront.y], [5, p.cowl.x, p.cowl.y], [6, p.roofStart.x, p.roofStart.y], [7, p.roofEnd.x, p.roofEnd.y], ...(trunkCut ? [[trunkCut, p.deckStart.x, p.deckStart.y] as [number, number, number]] : []), [11, p.tailTop.x, p.tailTop.y], [12, p.tailCut.x, p.tailCut.y], [13, p.rearBumper.x, p.rearBumper.y]]
   const moved = (cut: number, x: number) => (cut < 0 ? 0 : x - auto[cut][0])
   at.forEach(([cut, x, y], i) => {
     if (y !== undefined) G[cut][CENTER] = [x, y, 0]
@@ -212,7 +153,7 @@ function autoGrid(car: Car, { side, top }: Outlines): XYZ[][] {
   wide(0)[0] = plan.front.x * share(old[0], 0, old[1])
   wide(1)[0] = plan.front.x
   for (const [c, k] of [[4, 0.26], [5, 0.74], [6, 1], [7, 0.74], [8, 0.26]]) wide(c)[0] += doors * k
-  wide(11)[0] = mix(tire, plan.rear.x, share(old[11], axle + 0.315, old[12]))
+  wide(11)[0] = mix(tire, plan.rear.x, share(old[11], axle + BASE.wheelRadius, old[12]))
   wide(12)[0] = plan.rear.x
   wide(LAST)[0] = mix(plan.rear.x, length, share(old[LAST], old[12], BASE.front + BASE.wheelbase + BASE.rear))
 
@@ -355,7 +296,8 @@ export interface Body {
   lines: XYZ[][]
 }
 
-function drawGrid(grid: XYZ[][], sharper: (row: number, cut: number) => number): Body {
+function drawGrid({ archetype }: Car, grid: XYZ[][], sharper: (row: number, cut: number) => number): Body {
+  const { along: ALONG, across: ACROSS } = drawingOf(archetype).body
   const along = ALONG.map((cut, c) => cut.map((v, r) => clamp(v + sharper(r, c))))
   const across = ACROSS.map((cut, c) => cut.map((v, r) => clamp(v + sharper(r, c))))
   const lines = ROWS.map((_, r) => {
@@ -368,12 +310,13 @@ function drawGrid(grid: XYZ[][], sharper: (row: number, cut: number) => number):
 /** The ten body anchors and the height of the widest line, where the sliders say. */
 export function placeBody(car: Car, outlines: Outlines, edits: BodyEdits = {}): { body: Record<BodyKey, BodyPoint>; widestY: Record<PlanKey, number> } {
   const auto = autoGrid(car, outlines)
+  const { round } = drawingOf(car.archetype)
   const cm = (k: BodyControl) => (edits[k] ?? 0) / 100
   const body = Object.fromEntries(
     BODY_KEYS.map((k) => {
       const [row, cut] = SEAT[k]
       const [x, y, z] = auto[cut][row]
-      return [k, { x: x + cm(`${k}:x`), y: y + cm(`${k}:y`), z: z + Math.min(cm(`${k}:z`), outStop(k, auto, car.sizes.bodyWidth / 2) / 100), round: edits[`${k}:round`] ?? BODY_ROUND[k] }]
+      return [k, { x: x + cm(`${k}:x`), y: y + cm(`${k}:y`), z: z + Math.min(cm(`${k}:z`), outStop(k, auto, car.sizes.bodyWidth / 2) / 100), round: edits[`${k}:round`] ?? round[k] }]
     }),
   ) as Record<BodyKey, BodyPoint>
   const widestY = Object.fromEntries(PLAN_KEYS.map((k) => [k, auto[PLAN_CUT[k]][WIDEST][1] + cm(`${k}Y`)])) as Record<PlanKey, number>
@@ -397,6 +340,7 @@ const NEAR = 2e-4 // the JSON is rounded to 0.1 mm
 
 /** How far each anchor sits from where the sliders put it, in meters. */
 function moves(car: Car, auto: XYZ[][]) {
+  const { round } = drawingOf(car.archetype)
   const off = (v: number | undefined, from: number) => (v === undefined || Math.abs(v - from) < NEAR ? 0 : v - from)
   const by = Object.fromEntries(
     BODY_KEYS.map((k) => {
@@ -406,7 +350,7 @@ function moves(car: Car, auto: XYZ[][]) {
     }),
   ) as Record<BodyKey, XYZ>
   const widest = Object.fromEntries(PLAN_KEYS.map((k) => [k, off(car.plan?.[k].y, auto[PLAN_CUT[k]][WIDEST][1])])) as Record<PlanKey, number>
-  const soft = Object.fromEntries(BODY_KEYS.map((k) => [k, (car.body?.[k].round ?? BODY_ROUND[k]) - BODY_ROUND[k]])) as Record<BodyKey, number>
+  const soft = Object.fromEntries(BODY_KEYS.map((k) => [k, (car.body?.[k].round ?? round[k]) - round[k]])) as Record<BodyKey, number>
   return { by, widest, soft }
 }
 
@@ -421,7 +365,7 @@ export function bodyOutOfRange(car: Car, outlines: Outlines): string[] {
 }
 
 /** The car's grid and lines. `plain` is the same car with its body anchors where the sliders put them; the same object when none has moved. */
-export const drawBody = (car: Car, outlines: Outlines) => moveBody(car, drawGrid(autoGrid(car, outlines), () => 0))
+export const drawBody = (car: Car, outlines: Outlines) => moveBody(car, drawGrid(car, autoGrid(car, outlines), () => 0))
 
 /** The same, when only the body anchors changed: `plain` is already known. */
 export function moveBody(car: Car, plain: Body): { body: Body; plain: Body } {
@@ -433,7 +377,7 @@ export function moveBody(car: Car, plain: Body): { body: Body; plain: Body } {
   const half = car.sizes.bodyWidth / 2
   const grid = moveGrid(auto, by, widest)
   for (const cut of grid) for (const p of cut) p[2] = Math.min(p[2], half) // between two anchors nothing passes the body width either
-  return { body: drawGrid(grid, (r, c) => sharper[r]?.(c) ?? 0), plain }
+  return { body: drawGrid(car, grid, (r, c) => sharper[r]?.(c) ?? 0), plain }
 }
 
 // ── Skin ─────────────────────────────────────────────────────────────────

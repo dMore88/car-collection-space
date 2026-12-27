@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import { BOX_MAX_M, unitsToM } from '../../core'
 import { isBody, isLine, isPoint, isSize, isTop, rangeOf, type ControlKey } from './controls'
-import { BODY_ROUND, type BodyEdits } from './body'
+import type { BodyEdits } from './body'
 import type { BodyKey, PlanKey } from './car'
 import { CoupeDrawing, type Layers } from './CoupeDrawing'
 import {
-  COUPE_UNITS,
   DEFAULT_LINES,
   buildCoupe,
   moveAnchor,
@@ -21,15 +21,15 @@ import {
   type PointEdits,
 } from './coupe'
 import { formatUnits } from './format'
-import { PRESETS } from './index'
+import { DRAWINGS, isDrawn, type DrawnType } from './drawings'
 import { Inspections } from './Inspections'
 import { useInspections } from './useInspections'
-import { DEFAULT_TOP, coupePlan, type Top, type TopKey } from './plan'
+import { coupePlan, type Top, type TopKey } from './plan'
 import { ANCHOR_PARTS, MOVES, anchorControls, moveLabel, partOf, runsForward, type Anchor, type AnchorKey, type PartId } from './points'
 
 // 2D Shape Lab: one base drawing per archetype. Every control is an anchor on the
 // drawing: it sets a size, bends a line or moves a point. An inspection turns the parts with a broken rule red.
-// Coupe only for now: Muscle and SUV still need their own base drawing.
+// The coupe opens by default and /lab/2d?car=muscle opens the muscle car, until the car type menu is here.
 
 type Units = Record<keyof CoupeParams, number>
 
@@ -40,7 +40,6 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: 'hardpoints', label: 'Hardpoints' },
   { key: 'grid', label: 'Wheel grid' },
 ]
-const BASE = buildCoupe(PRESETS.coupe.params, DEFAULT_LINES)
 type Edits = PointEdits & BodyEdits
 
 const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d
@@ -140,9 +139,18 @@ const signedCm = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v
 const heading = 'text-xs font-semibold text-neutral-900'
 
 export function Lab2DPage() {
-  const [units, setUnits] = useState<Units>(COUPE_UNITS)
+  const [query] = useSearchParams()
+  const asked = query.get('car')
+  const type = isDrawn(asked) ? asked : 'coupe'
+  return <Workshop key={type} type={type} />
+}
+
+function Workshop({ type }: { type: DrawnType }) {
+  const drawing = DRAWINGS[type]
+  const base = useMemo(() => buildCoupe(paramsFromUnits(drawing.units), DEFAULT_LINES, drawing.top, {}, type), [drawing, type])
+  const [units, setUnits] = useState<Units>(drawing.units)
   const [lines, setLines] = useState<Lines>(DEFAULT_LINES)
-  const [top, setTop] = useState<Top>(DEFAULT_TOP)
+  const [top, setTop] = useState<Top>(drawing.top)
   const [edits, setEdits] = useState<Edits>({})
   const [part, setPart] = useState<PartId | null>('wheels')
   const [anchor, setAnchor] = useState<AnchorKey | null>('wheelbase')
@@ -165,8 +173,8 @@ export function Lab2DPage() {
     if (picked) (document.getElementById(`anchor-${picked.key}`) ?? document.getElementById(picked.key))?.parentElement?.scrollIntoView({ block: 'nearest' })
   }, [picked])
 
-  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top, edits), [units, lines, top, edits])
-  const valueOf = (k: ControlKey): number => (isSize(k) ? units[k] : isTop(k) ? top[k] : isPoint(k) ? (edits[k] ?? (k.endsWith(':round') ? lines.corners : 0)) : isBody(k) ? (edits[k] ?? (k.endsWith(':round') ? BODY_ROUND[k.split(':')[0] as BodyKey] : 0)) : lines[k])
+  const g = useMemo(() => buildCoupe(paramsFromUnits(units), lines, top, edits, type), [units, lines, top, edits, type])
+  const valueOf = (k: ControlKey): number => (isSize(k) ? units[k] : isTop(k) ? top[k] : isPoint(k) ? (edits[k] ?? (k.endsWith(':round') ? lines.corners : 0)) : isBody(k) ? (edits[k] ?? (k.endsWith(':round') ? drawing.round[k.split(':')[0] as BodyKey] : 0)) : lines[k])
   /** The car with one control at another value. */
   const carAt = (k: ControlKey, v: number, l: Lines = lines, e: Edits = edits) =>
     buildCoupe(
@@ -174,6 +182,7 @@ export function Lab2DPage() {
       isSize(k) || isTop(k) || isPoint(k) || isBody(k) ? l : { ...l, [k]: v },
       isTop(k) ? { ...top, [k]: v } : top,
       isPoint(k) || isBody(k) ? { ...e, [k]: v } : e,
+      type,
     )
   const { inspections, marks, toFix, start, clear } = useInspections(g)
   const fixing = (all: CoupeCheck[]) => all.filter((c) => toFix.includes(c.label))
@@ -193,26 +202,26 @@ export function Lab2DPage() {
 
   // How far each slider goes on this car, and where it is. A point that a shorter or
   // narrower car would leave outside waits at the stop, and comes back with the room.
-  const rest = useMemo(() => restingPoints(paramsFromUnits(units), lines), [units, lines])
+  const rest = useMemo(() => restingPoints(paramsFromUnits(units), lines, drawing), [units, lines, drawing])
   const boundsOf = (k: ControlKey) => (isPoint(k) || isBody(k) ? stopsOf(g, rest, k) : isSize(k) ? sizeRange(units, k) : rangeOf(k))
   const within = (k: ControlKey, v: number) => Math.min(boundsOf(k).max, Math.max(boundsOf(k).min, v))
   const nudge = (k: ControlKey, way: 1 | -1) => change(k)(round(within(k, within(k, valueOf(k)) + way * boundsOf(k).step), 2))
   // The two wheel sliders are always open together, so they reset together.
   const own = part === 'wheels' ? (['wheelbase', 'wheelDiameter'] as ControlKey[]) : anchor ? Object.values(anchorControls(anchor)) : []
-  const moved = own.some((k) => (isSize(k) ? units[k] !== COUPE_UNITS[k] : isTop(k) ? top[k] !== DEFAULT_TOP[k] : isLine(k) ? lines[k] !== DEFAULT_LINES[k] : k in edits))
+  const moved = own.some((k) => (isSize(k) ? units[k] !== drawing.units[k] : isTop(k) ? top[k] !== drawing.top[k] : isLine(k) ? lines[k] !== DEFAULT_LINES[k] : k in edits))
   const resetAnchor = () => {
     setLines((l) => ({ ...l, ...Object.fromEntries(own.filter(isLine).map((k) => [k, DEFAULT_LINES[k]])) }))
-    setUnits((u) => own.filter(isSize).reduce((to, k) => settle({ ...to, [k]: Math.min(COUPE_UNITS[k], sizeRange(to, k).max) }), u))
+    setUnits((u) => own.filter(isSize).reduce((to, k) => settle({ ...to, [k]: Math.min(drawing.units[k], sizeRange(to, k).max) }), u))
     setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(own as string[]).includes(k))))
-    setTop((t) => ({ ...t, ...Object.fromEntries(own.filter(isTop).map((k) => [k, DEFAULT_TOP[k]])) }))
+    setTop((t) => ({ ...t, ...Object.fromEntries(own.filter(isTop).map((k) => [k, drawing.top[k]])) }))
   }
 
   /** Centimeters from where the default sizes put it, for the point that uses this slider. */
   const cmOf = (k: ControlKey, v: number) => {
-    if (isSize(k)) return unitsToM(v - COUPE_UNITS[k]) * 100
+    if (isSize(k)) return unitsToM(v - drawing.units[k]) * 100
     if (!isTop(k)) return v
-    const at = (t: Top) => coupePlan(g.params, t)[k.slice(0, -1) as PlanKey].z
-    return (at({ ...top, [k as TopKey]: v }) - at({ ...top, [k]: DEFAULT_TOP[k] })) * 100
+    const at = (t: Top) => coupePlan(g.params, t, drawing)[k.slice(0, -1) as PlanKey].z
+    return (at({ ...top, [k as TopKey]: v }) - at({ ...top, [k]: drawing.top[k] })) * 100
   }
   /** One slider. It shows out as more: ahead of the center of the car that is against x. */
   const control = (key: ControlKey, own = false) => {
@@ -303,9 +312,9 @@ export function Lab2DPage() {
         <button
           type="button"
           onClick={() => {
-            setUnits(COUPE_UNITS)
+            setUnits(drawing.units)
             setLines(DEFAULT_LINES)
-            setTop(DEFAULT_TOP)
+            setTop(drawing.top)
             setEdits({})
             clear()
           }}
@@ -316,8 +325,8 @@ export function Lab2DPage() {
       </aside>
 
       <section className="relative min-h-0 bg-white">
-        <CoupeDrawing g={g} base={BASE} marks={marks} show={show} anchor={anchor} onPick={pick} onNudge={nudge} />
-        <Inspections inspections={inspections} onRun={start} sizes={sizes} />
+        <CoupeDrawing g={g} base={base} marks={marks} show={show} anchor={anchor} onPick={pick} onNudge={nudge} />
+        <Inspections inspections={inspections} onRun={type === 'coupe' ? start : undefined} sizes={sizes} />
       </section>
     </div>
   )
