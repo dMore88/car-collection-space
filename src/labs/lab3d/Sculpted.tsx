@@ -2,18 +2,20 @@ import { Line } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import type { CoupeViews, HalfPoint, TopPoint } from '../lab2d'
-import type { Material, Sculpt } from './sculpt'
+import { MATERIALS, type Material, type Sculpt } from './sculpt'
 
-const MATERIALS: Record<Material, THREE.Material> = {
+// Glass, details and the pillar lie 2 mm off the skin; the offsets keep them on top.
+const lifted = (factor: number) => ({ polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: factor })
+const LOOK: Record<Material, THREE.Material> = {
   clay: new THREE.MeshStandardMaterial({ color: '#d8d2c8', roughness: 0.32, metalness: 0 }),
-  glass: new THREE.MeshStandardMaterial({ color: '#3b4048', roughness: 0.12, metalness: 0.1 }),
+  glass: new THREE.MeshStandardMaterial({ color: '#3b4048', roughness: 0.12, metalness: 0.1, ...lifted(-2) }),
   dark: new THREE.MeshStandardMaterial({ color: '#1c1c1e', roughness: 0.9, side: THREE.DoubleSide }),
-  trim: new THREE.MeshStandardMaterial({ color: '#8f897f', roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  trim: new THREE.MeshStandardMaterial({ color: '#8f897f', roughness: 0.4, ...lifted(-2) }),
+  frame: new THREE.MeshStandardMaterial({ color: '#d8d2c8', roughness: 0.32, ...lifted(-4) }),
 }
-const ORDER = Object.keys(MATERIALS) as Material[]
 const TIRE = new THREE.MeshStandardMaterial({ color: '#222326', roughness: 0.85 })
 
-/** The sculpted coupe in clay, glass in dark grey, wheel wells black, plain dark wheels. */
+/** The coupe in clay: glass dark grey, wheel wells black, plain dark wheels. */
 export function SculptMesh({ sculpt }: { sculpt: Sculpt }) {
   const geo = useMemo(() => {
     const { positions, normals, index, groups } = sculpt.mesh
@@ -21,11 +23,11 @@ export function SculptMesh({ sculpt }: { sculpt: Sculpt }) {
     g.setAttribute('position', new THREE.BufferAttribute(positions, 3))
     g.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
     g.setIndex(new THREE.BufferAttribute(index, 1))
-    for (const { start, count, material } of groups) g.addGroup(start, count, ORDER.indexOf(material))
+    for (const { start, count, material } of groups) g.addGroup(start, count, MATERIALS.indexOf(material))
     return g
   }, [sculpt])
   useEffect(() => () => geo.dispose(), [geo])
-  const materials = useMemo(() => ORDER.map((m) => MATERIALS[m]), [])
+  const materials = useMemo(() => MATERIALS.map((m) => LOOK[m]), [])
   return (
     <group>
       <mesh geometry={geo} material={materials} castShadow receiveShadow />

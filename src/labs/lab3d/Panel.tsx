@@ -245,7 +245,9 @@ function DrawnInfo() {
       <p className="mt-2 tabular-nums">
         {m2(length)} × {m2(width)} × {m2(height)} m · {cm1(length)} × {cm1(width)} cm at 1:64
       </p>
-      <p className="mt-1 tabular-nums text-neutral-500">Built in {sculpt.ms.toFixed(0)} ms</p>
+      <p className="mt-1 tabular-nums text-neutral-500">
+        Built in {sculpt.ms.toFixed(0)} ms ({sculpt.msData.toFixed(0)} ms reading the 2D data)
+      </p>
       <p className="mt-1 text-neutral-500">Blue: side, front and top drawings. Orange: rear.</p>
       <label className="mt-1 flex items-center gap-1 text-neutral-500">
         <input type="checkbox" checked={showBox} onChange={toggleBox} /> Show box on ground

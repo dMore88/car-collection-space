@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { COUPE_UNITS, DEFAULT_LINES, DEFAULT_TOP, coupeCar, coupeViews, paramsFromUnits, type CoupeParams, type HalfPoint, type Lines, type Top, type TopPoint } from '../lab2d'
-import { COUPE_RANGE, drawCoupe, settle } from '../lab2d/coupe'
-import { skinOf } from '../lab2d/body'
+import { COUPE_RANGE, settle } from '../lab2d/coupe'
 import { buildSculpt, type Sculpt } from './sculpt'
 
 // The sculpted coupe against its own 2D drawing, and against odd cars.
@@ -35,7 +34,8 @@ function gaps(s: Sculpt, params: CoupeParams, lines: Lines = DEFAULT_LINES, ends
   const L = v.hardpoints.length
   const STEP = 0.01
   const nx = Math.ceil(L / STEP) + 1
-  const ny = Math.ceil(1.6 / STEP) + 1
+  // Bins up to the roof, whatever the car's height.
+  const ny = Math.ceil((v.hardpoints.height + 0.1) / STEP) + 1
   const [top, bottom, wide, high] = [Array(nx).fill(-Infinity), Array(nx).fill(Infinity), Array(nx).fill(0), Array(ny).fill(0)]
   // Slice every face at each bin: exact silhouettes, however coarse the faces.
   const P = (i: number) => [mid - p[3 * i], p[3 * i + 1], Math.abs(p[3 * i + 2])]
@@ -92,16 +92,6 @@ function gaps(s: Sculpt, params: CoupeParams, lines: Lines = DEFAULT_LINES, ends
   return { side: cm(side), top: cm(plan), front: cm(front), rear: cm(rear), envelope: cm(envelope), where: worst.side ?? '' }
 }
 
-/** The 2D Lab's own skin, as faces, measured the same way: what the data alone gives. */
-function lab2dSkin(s: Sculpt, car: Parameters<typeof drawCoupe>[0]): Sculpt {
-  const grid = skinOf(drawCoupe(car).body)
-  const positions = new Float32Array(grid.flatMap((cut) => cut.flatMap(([x, y, z]) => [s.toWorldX(x), y, z])))
-  const J = grid[0].length
-  const index: number[] = []
-  for (let k = 0; k + 1 < grid.length; k++) for (let j = 0; j + 1 < J; j++) index.push(k * J + j, (k + 1) * J + j, (k + 1) * J + j + 1, k * J + j, (k + 1) * J + j + 1, k * J + j + 1)
-  return { ...s, skin: { positions, index: new Uint32Array(index) } }
-}
-
 /** Closed skin with every edge shared by two faces turning the same way, and outward. */
 function solid(s: Sculpt) {
   const { index, positions: p } = s.skin
@@ -128,11 +118,13 @@ function solid(s: Sculpt) {
 }
 
 /** Faces whose winding disagrees with their own vertex normals. */
-function flipped(s: Sculpt) {
-  const { positions: p, normals: n, index, groups } = s.mesh
+/** Faces that turn against the smooth surface. `folds` counts only faces where the 2D skin itself folds back. */
+function flipped(s: Sculpt, folds = false) {
+  const { positions: p, normals: n, groups } = s.mesh
+  const index = folds ? s.skin.index : s.mesh.index
   let bad = 0
   for (let t = 0; t < index.length; t += 3) {
-    const group = groups.find((g) => t >= g.start && t < g.start + g.count)?.material
+    const group = folds ? 'skin' : groups.find((g) => t >= g.start && t < g.start + g.count)?.material
     const [a, b, c] = [index[t], index[t + 1], index[t + 2]]
     const e1 = [0, 1, 2].map((k) => p[3 * b + k] - p[3 * a + k])
     const e2 = [0, 1, 2].map((k) => p[3 * c + k] - p[3 * a + k])
@@ -145,6 +137,72 @@ function flipped(s: Sculpt) {
     }
   }
   return bad
+}
+
+/** How far (cm) the lowest wheel-well point (liner and inner wall) sits below the floor under its arch; ≤ 0 is right. */
+function wellBelowFloor(s: Sculpt) {
+  const { positions: p, index, groups } = s.mesh
+  const dark = groups.find((g) => g.material === 'dark')!
+  let worst = -Infinity
+  for (const a of [s.data.arches.front, s.data.arches.rear]) {
+    const ax = s.toWorldX(a.x)
+    const near = (i: number) => Math.abs(p[3 * i] - ax) < a.radius + 0.01
+    let floor = Infinity
+    const k = s.skin.positions
+    for (let i = 0; i < k.length / 3; i++) if (Math.abs(k[3 * i] - ax) < a.radius && Math.abs(k[3 * i + 2]) > a.inner) floor = Math.min(floor, k[3 * i + 1])
+    for (let t = dark.start; t < dark.start + dark.count; t++) if (near(index[t])) worst = Math.max(worst, (floor - p[3 * index[t] + 1]) * 100)
+  }
+  return worst
+}
+
+/**
+ * Per glass pane and detail, both seen in the view it is drawn in: how far (cm) the mesh
+ * strays from its 2D outline. Two parts: no mesh point outside the outline, and the
+ * area the mesh covers equals the drawn area (holes or bent edges change it), as an
+ * even strip around the edge. Pieces that run into a wheel opening are listed apart.
+ */
+function outlineGaps(s: Sculpt) {
+  const P = s.mesh.positions
+  const PLANE = { side: [0, 1], front: [2, 1], rear: [2, 1], top: [0, 2] } as const
+  const seg = (q: number[], a: number[], b: number[]) => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+    const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)))
+    return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy)
+  }
+  const inside = (q: number[], poly: number[][]) => {
+    let c = false
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [a, b] = [poly[i], poly[j]]
+      if (a[1] > q[1] !== b[1] > q[1] && q[0] < ((b[0] - a[0]) * (q[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c
+    }
+    return c
+  }
+  const area = (poly: number[][]) => Math.abs(poly.reduce((m, a, i) => m + a[0] * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * a[1], 0)) / 2
+  const arches = [s.data.arches.front, s.data.arches.rear]
+  const inOpening = (p: number[]) => arches.some((a) => Math.hypot(p[0] - s.toWorldX(a.x), p[1] - a.y) < a.radius && Math.abs(p[2]) > a.inner)
+  const gaps: Record<string, number> = {}
+  const opening: string[] = []
+  for (const ar of s.areas) {
+    if (!ar.face) continue // a pillar band
+    if (ar.outline.some(inOpening)) {
+      opening.push(ar.name)
+      continue
+    }
+    const [u, v] = PLANE[ar.face]
+    const outline = ar.outline.map((p) => [p[u], p[v]])
+    const perimeter = outline.reduce((m, a, i) => m + Math.hypot(...[0, 1].map((k) => outline[(i + 1) % outline.length][k] - a[k])), 0)
+    let out = 0
+    let covered = 0
+    for (let t = 0; t < ar.index.length; t += 3) {
+      const q = [0, 1, 2].map((k) => [P[3 * ar.index[t + k] + u], P[3 * ar.index[t + k] + v]])
+      covered += area(q)
+      for (const p of q) if (!inside(p, outline)) out = Math.max(out, outline.reduce((m, a, i) => Math.min(m, seg(p, a, outline[(i + 1) % outline.length])), Infinity))
+    }
+    const strip = Math.abs(covered - area(outline)) / perimeter
+    const gap = Math.round(Math.max(out, strip) * 1000) / 10
+    gaps[ar.name] = Math.max(gaps[ar.name] ?? 0, gap)
+  }
+  return { gaps, opening: [...new Set(opening)] }
 }
 
 /** Lines of the data that step back toward the nose from one cut to the next, e.g. 'sill 11'. */
@@ -160,22 +218,30 @@ describe('default coupe', () => {
   const s = buildSculpt(coupeCar(params))
   test('follows the drawing in all four views', () => {
     const g = gaps(s, params)
-    console.log('default coupe, gap to the drawing (cm):', g, '· between the end cuts, this skin / the 2D Lab skin:', gaps(s, params, DEFAULT_LINES, false), gaps(lab2dSkin(s, coupeCar(params)), params, DEFAULT_LINES, false), '· build', s.ms.toFixed(0), 'ms')
-    // Measured 4.4 · 2.9 · 4.9 cm, all where the data has no points (see the PR).
-    expect(g.side).toBeLessThan(5)
-    expect(g.top).toBeLessThan(3.5)
-    expect(g.envelope).toBeLessThan(5.5)
-    // Between the nose and tail cuts this skin is as close as the 2D Lab's own, or closer.
-    const [mine, lab] = [gaps(s, params, DEFAULT_LINES, false), gaps(lab2dSkin(s, coupeCar(params)), params, DEFAULT_LINES, false)]
-    for (const k of ['side', 'top', 'front', 'rear'] as const) expect(mine[k]).toBeLessThan(lab[k] + 1)
+    console.log('default coupe, gap to the drawing (cm):', g, '· build', s.ms.toFixed(0), 'ms')
+    // Measured side 3.5 (tail top) · top 2.8 · front 1.5 · rear 2.4 cm: all from the 2D skin itself.
+    expect(g.side).toBeLessThan(4)
+    expect(g.top).toBeLessThan(3.2)
+    expect(g.envelope).toBeLessThan(3)
   })
   test('closed, outward, nothing flipped', () => {
     const k = solid(s)
     expect(k.open).toBe(0)
     expect(k.twice).toBe(0)
     expect(k.volume).toBeGreaterThan(0)
+    // The smoothed 2D skin has no fold on this car, and this build adds none.
+    expect(flipped(s, true)).toBe(0)
     expect(flipped(s)).toBe(0)
     expect(finite(s)).toBe(true)
+  })
+  test('glass and details keep their drawn outlines, each in its own view', () => {
+    const { gaps, opening } = outlineGaps(s)
+    console.log('outline gaps (cm):', gaps)
+    expect(opening).toEqual([])
+    for (const [name, gap] of Object.entries(gaps)) expect(gap, name).toBeLessThanOrEqual(1)
+  })
+  test('no wheel-well point below the floor', () => {
+    expect(wellBelowFloor(s)).toBeLessThanOrEqual(0.01)
   })
 })
 
@@ -194,16 +260,17 @@ describe('20 varied cars', () => {
       const car = coupeCar(params, lines, top)
       const s = buildSculpt(car)
       const k = solid(s)
-      const [all, mine, lab] = [gaps(s, params, lines), gaps(s, params, lines, false), gaps(lab2dSkin(s, car), params, lines, false)]
-      const both = (key: 'side' | 'top' | 'front' | 'rear') => `${mine[key]} (${lab[key]})`
-      return { i, ms: Math.round(s.ms), side: all.side, where: all.where.slice(0, 40), mid: both('side'), top: both('top'), front: both('front'), rear: both('rear'), open: k.open, flipped: flipped(s), backwards: backwards(s), ok: finite(s) && k.volume > 0 }
+      const g = gaps(s, params, lines)
+      return { i, ms: Math.round(s.ms), data: Math.round(s.msData), side: g.side, where: g.where.slice(0, 40), top: g.top, front: g.front, rear: g.rear, open: k.open, flipped: flipped(s), folds: flipped(s, true), well: wellBelowFloor(s), outline: Math.max(...Object.values(outlineGaps(s).gaps)), bad: Object.entries(outlineGaps(s).gaps).filter(([, v]) => v > 1).map(([k, v]) => k + ' ' + v).join(' '), opening: outlineGaps(s).opening.join(' '), backwards: backwards(s), ok: finite(s) && k.volume > 0 }
     })
     console.table(rows)
     for (const r of rows) {
       expect(r.ok).toBe(true)
       expect(r.open).toBe(0)
-      // Faces only turn over where the data runs a line backwards (a fold in the 2D grid).
-      if (!r.backwards) expect(r.flipped).toBe(0)
+      // Faces only turn over where the 2D skin itself folds (some random-line cars); none of this build's own.
+      expect(r.flipped).toBeLessThanOrEqual(r.folds)
+      expect(r.well).toBeLessThanOrEqual(0.01)
+      expect(r.outline).toBeLessThanOrEqual(1)
     }
   }, 60_000)
 })
