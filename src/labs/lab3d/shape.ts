@@ -1,13 +1,14 @@
-// Step 1 of the rebuild: the bare shape. A coarse cage straight from the 2D Lab's named
-// lines and cuts, each edge sharp or soft, smoothed by subdivision that keeps the sharp
-// edges as creases. The cabin is its own block of the cage, ringed by hard creases: the
-// beltline under it, the roof rail on top, the cowl in front.
+// The bare shape. A coarse cage straight from the 2D Lab's named lines and cuts, each
+// edge sharp or soft, smoothed by subdivision that keeps the sharp edges as creases. The
+// cabin is its own block of the cage, ringed by hard creases: the beltline under it, the
+// roof rail on top, the cowl in front. One door line runs between the arches.
 //
 // car → bodyForLab3D (8 lines × 14 cuts, plus the roof crown and the belt ledge read off
-// its skin) → cage: a ring of 18 points per cut, both halves, and a 4 × 5 cap on the
-// nose and the tail →
-// moved so the smooth surface passes through the drawn points → Catmull–Clark with
-// creases, SUBDIV times → the sculpt pipeline (arches, wells, wheels).
+// its skin; on the hood the top rows spread evenly) → cage: a ring of 18 points per cut,
+// both halves; each end closed by an inset ring and a 4 × 5 cap, the end face fitted
+// smooth to the drawing, its edge the end's one hard line → moved so the smooth surface
+// passes through the drawn points → Catmull–Clark with creases, SUBDIV times → the
+// sculpt pipeline (arch lip, openings, wells, wheels).
 //
 // Pure: same car, same mesh. World as in sculpt.ts.
 
@@ -39,8 +40,15 @@ const SHOULDER = 0.6
 /** Windshield base (cowl) and header, where the glass meets hood and roof. */
 const COWL = 1
 const HEADER = 0.7
+/** One clear line along the doors (the side's widest line), between the wheel arches. */
+const DOOR_LINE = 0.7
+const DOOR_CUTS = ['frontArchEnd', 'windshieldBase', 'roofStart', 'roofEnd', 'rearRoof']
 /** The nose's and the tail's edge, all round. */
-const ENDS = 0.5
+const ENDS = 0.8
+/** The end face is fitted to the drawing over this share of its size round its center. */
+const FACE_REACH = 0.85
+/** The inset ring inside each end face, as a share of the face's size round its center. */
+const INSET = 0.7
 /** The caps' inner points are only half pulled onto their patch: the nose and tail stay blunt without folding. */
 const CAP_FIT = 0.5
 
@@ -53,6 +61,15 @@ const BETWEEN: Partial<Record<CageRow, [Row, Row]>> = { crown: ['center', 'roofE
 type CageRow = (typeof CAGE_ROWS)[number]
 /** Cuts where the lines wrap round the nose or the tail: only the data's own sharpness there. */
 const ENDS_CUTS = ['noseFace', 'noseCorner', 'tailCorner', 'tailFace']
+/**
+ * Cuts the cage leaves out. The nose corner sits 10 cm behind the face, and its widest
+ * line reaches 4 cm ahead of its shoulder: pulled through it, the hood's corner wrinkled.
+ * Without it the nose corners come out a little rounder in plan.
+ */
+const SKIP_CUTS = ['noseCorner']
+/** With the nose corner left out, the hood front is pulled only part way: pulled fully, it pushed the front fenders out. */
+const EASED_CUT = 'hoodFront'
+const EASED_FIT = 0.2
 const CABIN = ['windshieldBase', 'roofStart', 'roofEnd', 'rearRoof', 'rearAxle', 'rearArchEnd']
 
 type V = XYZ
@@ -225,8 +242,7 @@ const CAP_EDGE: [number, number][] = [
 function endSurface(data: BodyFor3D, end: 'nose' | 'tail'): (y: number, z: number) => number {
   const { points, cuts } = data.skin
   const k = end === 'nose' ? cuts[0] : cuts[cuts.length - 1]
-  const cols = end === 'nose' ? points.slice(0, k + 1) : points.slice(k)
-  const pts = cols.flat()
+  const pts = (end === 'nose' ? points.slice(0, k + 1) : points.slice(k)).flat()
   const out = end === 'nose' ? -1 : 1
   return (y, z) => {
     for (const r of [0.03, 0.06, 0.12]) {
@@ -234,8 +250,48 @@ function endSurface(data: BodyFor3D, end: 'nose' | 'tail'): (y: number, z: numbe
       for (const p of pts) if (Math.hypot(p[1] - y, Math.abs(p[2]) - Math.abs(z)) < r) best = Math.max(best, out * p[0])
       if (best > -Infinity) return out * best
     }
-    return end === 'nose' ? data.tips.nose[0] : data.tips.tail[0]
+    return data.tips[end][0]
   }
+}
+
+/**
+ * The end face: the drawn end surface smoothed into x = a + b·y + c·y² + d·z², fitted
+ * over the face inside the end ring. It keeps the drawing's slope and fullness; taken
+ * point by point, the drawn surface wrinkled the face.
+ */
+function faceSurface(ring: V[], data: BodyFor3D, end: 'nose' | 'tail'): (y: number, z: number) => number {
+  const drawn = endSurface(data, end)
+  const n = ring.length
+  const cy = ring.reduce((a, p) => a + p[1], 0) / n
+  const hy = Math.max(...ring.map((p) => Math.abs(p[1] - cy)))
+  const hz = Math.max(...ring.map((p) => Math.abs(p[2])))
+  const basis = (y: number, z: number) => [1, y - cy, (y - cy) ** 2, z * z]
+  const A = Array.from({ length: 4 }, () => [0, 0, 0, 0])
+  const r = [0, 0, 0, 0]
+  for (let u = -1; u <= 1.001; u += 0.1)
+    for (let v = 0; v <= 1.001; v += 0.1) {
+      if (u * u + v * v > 1) continue
+      const [y, z] = [cy + u * hy * FACE_REACH, v * hz * FACE_REACH]
+      const f = basis(y, z)
+      const x = drawn(y, z)
+      for (let i = 0; i < 4; i++) {
+        r[i] += f[i] * x
+        for (let j = 0; j < 4; j++) A[i][j] += f[i] * f[j]
+      }
+    }
+  // Gauss–Jordan on the 4 × 4 normal equations.
+  for (let c = 0; c < 4; c++) {
+    const piv = A[c][c] || 1e-12
+    for (let j = c; j < 4; j++) A[c][j] /= piv
+    r[c] /= piv
+    for (let i = 0; i < 4; i++)
+      if (i !== c) {
+        const m = A[i][c]
+        for (let j = c; j < 4; j++) A[i][j] -= m * A[c][j]
+        r[i] -= m * r[c]
+      }
+  }
+  return (y, z) => basis(y, z).reduce((a, f, i) => a + f * r[i], 0)
 }
 
 export interface Cage {
@@ -249,12 +305,15 @@ export interface Cage {
 /** The cage from the 2D data: 14 rings of 18 points (the cuts), two 4 × 5 caps, crease depth per edge. */
 export function cageFromData(data: BodyFor3D): Cage {
   const { skin } = data
-  const I = data.cuts.length
+  // The cuts the cage keeps (ring j sits on cut use[j]).
+  const use = data.cuts.flatMap((c, i) => (SKIP_CUTS.includes(c) ? [] : [i]))
+  const I = use.length
   const R = CAGE_ROWS.length
-  // A row between two lines: the 2D skin's point halfway round from one to the other.
+  // A row between two lines: the 2D skin's point halfway round from one to the other,
+  // measured across the car (y, z): at the ends the skin also runs along x.
   const between = (i: number, [from, to]: [Row, Row]): V => {
     const col = skin.points[skin.cuts[i]].slice(skin.rows[from], skin.rows[to] + 1)
-    const seg = col.slice(1).map((p, k) => Math.hypot(p[0] - col[k][0], p[1] - col[k][1], p[2] - col[k][2]))
+    const seg = col.slice(1).map((p, k) => Math.hypot(p[1] - col[k][1], p[2] - col[k][2]))
     let half = seg.reduce((a, b) => a + b, 0) / 2
     for (let k = 0; k < seg.length; k++) {
       if (half <= seg[k]) return col[k].map((v, c) => v + (col[k + 1][c] - v) * (half / (seg[k] || 1))) as V
@@ -262,9 +321,32 @@ export function cageFromData(data: BodyFor3D): Cage {
     }
     return [...col[col.length - 1]] as V
   }
+  // On the hood the cabin's lines have nothing to follow: there the rows between the
+  // center and the shoulder are spread evenly round the skin, so the hood stays calm.
+  const cowl = data.cuts.indexOf('windshieldBase')
+  const evenly = (i: number, r: CageRow): V => {
+    const top = CAGE_ROWS.indexOf('shoulder')
+    const col = skin.points[skin.cuts[i]].slice(0, skin.rows.shoulder + 1)
+    const seg = col.slice(1).map((p, k) => Math.hypot(p[1] - col[k][1], p[2] - col[k][2]))
+    let at = (seg.reduce((a, b) => a + b, 0) * CAGE_ROWS.indexOf(r)) / top
+    for (let k = 0; k < seg.length; k++) {
+      if (at <= seg[k]) return col[k].map((v, c) => v + (col[k + 1][c] - v) * (at / (seg[k] || 1))) as V
+      at -= seg[k]
+    }
+    return [...col[col.length - 1]] as V
+  }
   const drawn = (i: number, r: CageRow): V => {
+    const k = CAGE_ROWS.indexOf(r)
+    if (i < cowl && k > 0 && k < CAGE_ROWS.indexOf('shoulder')) return evenly(i, r)
     const pair = BETWEEN[r]
-    return pair ? between(i, pair) : ([...data.rows[r as Row].points[i]] as V)
+    if (!pair) return [...data.rows[r as Row].points[i]] as V
+    // Where the skin bunches its points (some odd cars' tails) the halfway point lands
+    // next to one line: then the plain midpoint of the two.
+    const [a, b] = pair.map((row) => data.rows[row].points[i])
+    const m = between(i, pair)
+    const span = Math.hypot(b[1] - a[1], b[2] - a[2])
+    const near = Math.min(Math.hypot(m[1] - a[1], m[2] - a[2]), Math.hypot(m[1] - b[1], m[2] - b[2]))
+    return near < span * 0.25 ? (a.map((v, c) => (v + b[c]) / 2) as V) : m
   }
   const pts: V[] = []
   const target: V[] = []
@@ -272,12 +354,12 @@ export function cageFromData(data: BodyFor3D): Cage {
   const ring = (i: number, k: number) => i * RING + k
   for (let i = 0; i < I; i++)
     for (let k = 0; k < RING; k++) {
-      const p = drawn(i, CAGE_ROWS[ringRow(k)])
+      const p = drawn(use[i], CAGE_ROWS[ringRow(k)])
       if (ringRow(k) === 0 || ringRow(k) === R - 1) p[2] = 0
       const q: V = [p[0], p[1], ringSide(k) * p[2]]
       pts.push(q)
       target.push([...q] as V)
-      weight.push(1)
+      weight.push(data.cuts[use[i]] === EASED_CUT ? EASED_FIT : 1)
     }
   const quads: number[] = []
   for (let i = 0; i + 1 < I; i++) for (let k = 0; k < RING; k++) quads.push(ring(i, k), ring(i + 1, k), ring(i + 1, (k + 1) % RING), ring(i, (k + 1) % RING))
@@ -288,10 +370,31 @@ export function cageFromData(data: BodyFor3D): Cage {
   // The caps: a Coons patch over the end ring, pushed out to the drawn nose or tail.
   for (const end of ['nose', 'tail'] as const) {
     const i = end === 'nose' ? 0 : I - 1
+    const edge = Array.from({ length: RING }, (_, k) => pts[ring(i, k)])
+    const drawnEnd = faceSurface(edge, data, end)
+    const out = end === 'nose' ? -1 : 1
+    const edgeX = out * Math.max(...edge.map((p) => out * p[0]))
+    // An inset ring just inside the end ring: the face's edge stays one clean loop, and
+    // the cap's corners sit inside the flat face, where they don't show.
+    const [cy, cz] = [0, 0].map((_, c) => Array.from({ length: RING }, (_, k) => pts[ring(i, k)][c + 1]).reduce((a, b) => a + b, 0) / RING)
+    const inset = Array.from({ length: RING }, (_, k) => {
+      const p = pts[ring(i, k)]
+      const q: V = [p[0], cy + (p[1] - cy) * INSET, cz + (p[2] - cz) * INSET]
+      // Never behind the face's own edge, or the band between them folds.
+      q[0] = out * Math.max(out * drawnEnd(q[1], q[2]), out * p[0])
+      pts.push(q)
+      target.push([...q] as V)
+      weight.push(CAP_FIT)
+      return pts.length - 1
+    })
+    const band: number[] = []
+    for (let k = 0; k < RING; k++) band.push(ring(i, k), ring(i, (k + 1) % RING), inset[(k + 1) % RING], inset[k])
+    const [ra, rb] = [ring(i, 0), ring(i, 1)]
+    if (hasEdge(quads, ra, rb) === hasEdge(band, ra, rb)) for (let q = 0; q < band.length; q += 4) [band[q + 1], band[q + 3]] = [band[q + 3], band[q + 1]]
+    quads.push(...band)
     const grid: number[][] = Array.from({ length: CAP_W + 1 }, () => Array<number>(CAP_H + 1).fill(-1))
-    CAP_EDGE.forEach(([u, v], k) => (grid[u][v] = ring(i, k)))
+    CAP_EDGE.forEach(([u, v], k) => (grid[u][v] = inset[k]))
     const P = (u: number, v: number) => pts[grid[u][v]]
-    const drawnEnd = endSurface(data, end)
     const [W, H] = [CAP_W, CAP_H]
     for (let u = 1; u < W; u++)
       for (let v = 1; v < H; v++) {
@@ -302,7 +405,7 @@ export function cageFromData(data: BodyFor3D): Cage {
             ((1 - s) * (1 - t) * P(0, 0)[k] + s * (1 - t) * P(W, 0)[k] + (1 - s) * t * P(0, H)[k] + s * t * P(W, H)[k]),
         ) as V
         if (u === MID) c[2] = 0
-        c[0] = drawnEnd(c[1], c[2])
+        c[0] = out * Math.max(out * drawnEnd(c[1], c[2]), out * edgeX)
         grid[u][v] = pts.length
         pts.push(c)
         target.push([...c] as V)
@@ -311,7 +414,7 @@ export function cageFromData(data: BodyFor3D): Cage {
     // Wound to match the ring faces next to it: a shared edge runs the other way.
     const cap: number[] = []
     for (let u = 0; u < W; u++) for (let v = 0; v < H; v++) cap.push(grid[u][v], grid[u + 1][v], grid[u + 1][v + 1], grid[u][v + 1])
-    const [a, b] = [ring(i, 0), ring(i, 1)]
+    const [a, b] = [inset[0], inset[1]]
     if (hasEdge(quads, a, b) === hasEdge(cap, a, b)) for (let q = 0; q < cap.length; q += 4) [cap[q + 1], cap[q + 3]] = [cap[q + 3], cap[q + 1]]
     quads.push(...cap)
   }
@@ -328,12 +431,23 @@ export function cageFromData(data: BodyFor3D): Cage {
       name === 'windowBase' && data.rows.windowBase.points[i][0] >= cowlX ? BELTLINE
       : name === 'roofEdge' && CABIN.includes(cut(i)) ? ROOF_RAIL
       : name === 'shoulder' && !ENDS_CUTS.includes(cut(i)) ? SHOULDER
+      : name === 'widest' && DOOR_CUTS.includes(cut(i)) ? DOOR_LINE
       : 0
     return Math.max(s, LINE_DEPTH * floor)
   }
+  // A crease across the car that skips one line (sharp above and below it, 0 on it) is
+  // carried through it: a line that stops and starts again folds the panel.
+  const bridged = (i: number, r: number) => {
+    const at = (k: number) => (k < 0 || k >= R ? 0 : data.rows[named(k)].sharpAlong[i])
+    return Math.max(at(r), Math.min(at(r - 1), at(r + 1)))
+  }
   const along = (i: number, r: number) => {
-    const s = DATA_DEPTH * data.rows[named(r)].sharpAlong[i]
     const name = cut(i)
+    // The nose's one hard edge is the front face's; the cuts between it and the hood stay
+    // soft. At the tail the lip's one hard edge is its top (tailTop): the ring under it
+    // only shapes the lip, so its line can't zigzag down into the tail face.
+    if ((i > 0 && i < cowl) || cut(i) === 'tailCorner') return 0
+    const s = DATA_DEPTH * bridged(i, r)
     const upTo = (row: CageRow) => r <= CAGE_ROWS.indexOf(row)
     const floor = name === 'noseFace' || name === 'tailFace' ? ENDS : name === 'windshieldBase' && upTo('windowBase') ? COWL : name === 'roofStart' && upTo('roofEdge') ? HEADER : 0
     return Math.max(s, LINE_DEPTH * floor)
@@ -343,8 +457,10 @@ export function cageFromData(data: BodyFor3D): Cage {
   for (let i = 0; i < I; i++)
     for (let k = 0; k < RING; k++) {
       const r = ringRow(k)
-      if (i + 1 < I) set(ring(i, k), ring(i + 1, k), (across(i, r) + across(i + 1, r)) / 2)
-      set(ring(i, k), ring(i, (k + 1) % RING), (along(i, r) + along(i, ringRow((k + 1) % RING))) / 2)
+      // Edges leaving an end face stay soft: the face's own edge is its one hard line.
+      const face = i === 0 || i + 1 === I - 1
+      if (i + 1 < I && !face) set(ring(i, k), ring(i + 1, k), (across(use[i], r) + across(use[i + 1], r)) / 2)
+      set(ring(i, k), ring(i, (k + 1) % RING), (along(use[i], r) + along(use[i], ringRow((k + 1) % RING))) / 2)
     }
   const pos = new Float64Array(pts.length * 3)
   pts.forEach((p, i) => pos.set(p, 3 * i))
@@ -383,6 +499,8 @@ export function shapeSurface(data: BodyFor3D): Surface & { lines: PanelLines } {
   return { points, quads: Array.from(fine.quads), lines }
 }
 
+/** The arch lip: the surface pushed out round each opening (the 2D data's arches.flare). On the calmer panels it no longer ripples. */
+const FLARE = true
 /** A crease at least this deep is drawn as a hard line in the panel view. */
 const HARD_LINE = 2
 /** Panel lines sit this far off the surface, so the clay never hides them. */
@@ -390,7 +508,6 @@ const LINE_LIFT = 0.004
 
 /** The bare shape: smooth body with creases, wheel openings and placeholder wheels. No glass or details. */
 export function buildShape(car: Car): Sculpt {
-  // No flare yet: pushed point by point it ripples the creased panels; it belongs in the cage.
   let lines: PanelLines = []
   const s = buildSculpt(car, {
     surface: (data) => {
@@ -399,7 +516,7 @@ export function buildShape(car: Car): Sculpt {
       return out
     },
     areas: false,
-    flare: false,
+    flare: FLARE,
   })
   // The surface's points come first in the mesh, in order, with their normals.
   const { positions: p, normals: n } = s.mesh
