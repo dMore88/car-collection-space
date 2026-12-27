@@ -5,6 +5,7 @@ import type { ParamKey } from './params'
 import { PARAM_DEFS, PARAM_KEYS, RENDER_STYLES, useLab, VIEWS } from './params'
 import { STYLE_LABELS } from './materials'
 import { defaultSculpt, defaultShape } from './sculptDefault'
+import { baseCoupe, PANEL_COLOR, PANEL_NAME, PANELS, SIZE } from './base'
 
 // Lab rims: the 3 presets plus 15" (= UNIT_M) for reference.
 const RIMS = { ...WHEEL_PRESETS_M, 15: UNIT_M }
@@ -32,7 +33,9 @@ export function Panel() {
   return (
     <aside className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l border-neutral-200 bg-white p-4 text-sm">
       <ModelBar />
-      {model !== 'standin' ? (
+      {model === 'base' ? (
+        <BaseInfo />
+      ) : model !== 'standin' ? (
         <DrawnInfo />
       ) : (
         <>
@@ -207,7 +210,10 @@ function ModelBar() {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Model</h2>
-      <div className="grid grid-cols-3 gap-1">
+      <div className="grid grid-cols-4 gap-1">
+        <button onClick={() => setModel('base')} className={chip(model === 'base')}>
+          Base coupe
+        </button>
         <button onClick={() => setModel('shape')} className={chip(model === 'shape')}>
           Bare shape
         </button>
@@ -226,7 +232,7 @@ function ModelBar() {
           </button>
         ))}
       </div>
-      {model !== 'standin' && (
+      {(model === 'shape' || model === 'drawn') && (
         <label className="flex items-center gap-1 text-xs text-neutral-600">
           <input type="checkbox" checked={overlay} onChange={toggleOverlay} /> Show 2D drawing over the car
         </label>
@@ -265,6 +271,40 @@ function DrawnInfo() {
       </p>
       <p className="mt-1 text-neutral-500">Blue: side, front and top drawings. Orange: rear.</p>
       <label className="mt-1 flex items-center gap-1 text-neutral-500">
+        <input type="checkbox" checked={showBox} onChange={toggleBox} /> Show box on ground
+      </label>
+    </section>
+  )
+}
+
+function BaseInfo() {
+  const { blueprint, seeThrough, showBox, toggleBlueprint, toggleSeeThrough, toggleBox } = useLab()
+  const car = baseCoupe()
+  return (
+    <section className="flex flex-col gap-2 rounded bg-neutral-50 p-2 text-xs text-neutral-600">
+      <p>
+        Step 2 of the 3D-led coupe: a cage placed by hand against the four 2D drawings. One flat color per panel, no light.
+        Openings are holes. Black: hard lines. Red: door cuts. Gray: soft lines.
+      </p>
+      <p className="tabular-nums">
+        {m2(SIZE.length)} × {m2(SIZE.width)} × {m2(SIZE.height)} m · {cm1(SIZE.length)} × {cm1(SIZE.width)} cm at 1:64 ·{' '}
+        {car.halfPoints} points per half · {car.faces.length} faces
+      </p>
+      <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+        {PANELS.map((p) => (
+          <li key={p} className="flex items-center gap-1">
+            <span className="inline-block h-3 w-3 rounded-sm border border-neutral-400" style={{ background: PANEL_COLOR[p] }} />
+            {PANEL_NAME[p]}
+          </li>
+        ))}
+      </ul>
+      <label className="flex items-center gap-1">
+        <input type="checkbox" checked={blueprint} onChange={toggleBlueprint} /> Show the 2D drawing behind the car (flat views)
+      </label>
+      <label className="flex items-center gap-1">
+        <input type="checkbox" checked={seeThrough} onChange={toggleSeeThrough} /> See-through panels
+      </label>
+      <label className="flex items-center gap-1">
         <input type="checkbox" checked={showBox} onChange={toggleBox} /> Show box on ground
       </label>
     </section>
