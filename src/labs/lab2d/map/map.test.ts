@@ -125,19 +125,22 @@ describe('the coupe map', () => {
       }
   })
 
-  it('keeps the window frame one width beside the front window', () => {
-    const flat = (name: string) => trace(MAP, name).map(([x, y]): XY => [x, y])
-    const inner = flat('windowLine')
-    const near = ([x, y]: XY) =>
-      Math.min(...inner.slice(1).map((b, i) => {
-        const a = inner[i]
+  it('has flat glass: from the side, the frame hides the windshield and the rear window', () => {
+    const top = viewOf(MAP, 'side').outline
+    for (const panel of ['windshield', 'rearWindow'] as const)
+      for (const face of MAP.panels[panel].faces) for (const [x, y] of faceGrid(MAP, panel, face).flat()) expect(Math.abs(y - readAt(top, x)), `${panel} x ${x}`).toBeLessThan(1)
+  })
+
+  it('runs the side window parallel to the outline', () => {
+    const outline = viewOf(MAP, 'side').outline.filter(([x, y]) => x > 215 && x < 640 && y > 140)
+    const far = ([x, y]: XY) =>
+      Math.min(...outline.slice(1).map((b, i) => {
+        const a = outline[i]
         const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
-        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)))
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)))
         return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
       }))
-    // From just above the hood to where the rear window starts to open the frame.
-    const outer = [...flat('windshieldEdge'), ...flat('roofEdge')].filter(([x]) => x > 240 && x < 440)
-    for (const p of outer) expect(Math.abs(near(p) - 8), `x ${p[0]}`).toBeLessThan(1)
+    for (const [x, y] of trace(MAP, 'windowLine', 'windowFront', 'windowRear')) expect(Math.abs(far([x, y]) - 11), `x ${x}`).toBeLessThan(1.2)
   })
 
   it('names places that exist', () => {
