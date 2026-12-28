@@ -3,7 +3,7 @@ import { DEFAULT_LINES, buildCoupe, paramsFromUnits } from '../coupe'
 import { COUPE } from '../drawings/coupe'
 import { curvesOf, endPath, flatten, pt } from '../views'
 import { COUPE_MAP as MAP } from './coupe'
-import { BOX, WHEEL_PX, add, faceGrid, linesBetween, minus, outward, size, stretches, trace, type XYZ } from './map'
+import { BOX, WHEEL_PX, add, faceGrid, faceMesh, linesBetween, minus, outward, size, stretches, trace, type XYZ } from './map'
 import { VIEWS, reach, see, viewOf, type XY } from './views'
 
 const faces = Object.entries(MAP.panels).flatMap(([name, { faces }]) => faces.map((face, i) => ({ name, i, face })))
@@ -56,6 +56,37 @@ describe('the coupe map', () => {
         })
     const single = [...count].filter(([, n]) => n !== 2).map(([k]) => k.split(' ')[0])
     expect(new Set(single)).toEqual(new Set(['center', 'archFront', 'archRear', 'floor', 'floorSide', 'floorSideRear', 'floorAcrossFront', 'floorAcrossBehindFront', 'floorAcrossRear', 'floorAcrossBehindRear']))
+  })
+
+  it('paints without gaps: only the wheel openings stay open', () => {
+    const edges = new Set<string>()
+    const name = (p: XYZ) => p.map((v) => v.toFixed(6)).join()
+    for (const { name: panel, face } of faces) {
+      const { points, triangles } = faceMesh(MAP, panel, face)
+      for (const t of triangles)
+        t.forEach((a, k) => {
+          const edge = `${name(points[a])}|${name(points[t[(k + 1) % 3]])}`
+          expect(edges.has(edge), edge).toBe(false)
+          edges.add(edge)
+        })
+    }
+    const open = [...edges].map((e) => e.split('|')).filter(([a, b]) => !edges.has(`${b}|${a}`)).map((e) => e.map((p) => p.split(',').map(Number)))
+    const onArch = ([x, y]: number[]) => Object.entries(MAP.wheels).some(([w, { x: cx, y: cy }]) => Math.abs(Math.hypot(x - cx, y - cy) - MAP.arches[w as 'front'].radius) < 0.001)
+    const onWell = ([, y, z]: number[]) => y === MAP.points.wellFront[1] && z === MAP.points.wellFront[2]
+    const atCenter = ([, , z]: number[]) => z === 0
+    expect(open.filter((e) => ![onArch, onWell, atCenter].some((is) => e.every(is)))).toEqual([])
+  })
+
+  it('folds no panel over itself', () => {
+    for (const { name, i, face } of faces) {
+      const { points, triangles } = faceMesh(MAP, name, face)
+      const ways = triangles.map(([a, b, c]) => {
+        const [u, v] = [minus(points[b], points[a]), minus(points[c], points[a])]
+        return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+      })
+      const all = [0, 1, 2].map((k) => ways.reduce((s, w) => s + w[k], 0))
+      for (const w of ways) expect(w[0] * all[0] + w[1] * all[1] + w[2] * all[2], `${name} ${i}`).toBeGreaterThan(0)
+    }
   })
 
   it('turns every face to the outside', () => {

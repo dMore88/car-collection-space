@@ -201,3 +201,60 @@ export function outward(grid: XYZ[][]): XYZ {
   const normal = cross(minus(grid[n][n], grid[0][0]), minus(grid[0][n], grid[n][0]))
   return scale(normal, 1 / (size(normal) || 1))
 }
+
+/** A face as triangles, for painting it. Two faces that meet use the very same points along their border. */
+export interface Mesh {
+  points: XYZ[]
+  /** Three places in `points` each, counterclockwise seen from outside. */
+  triangles: [number, number, number][]
+}
+
+/** A side with `steps` between each two points of its lines, and how far along each one is, 0 to 1. */
+function border(map: CarMap, walk: readonly string[], steps: number) {
+  const line = side(map, walk)
+  const reach = [0]
+  for (let i = 1; i < line.length; i++) reach.push(reach[i - 1] + size(minus(line[i], line[i - 1])))
+  const total = reach[reach.length - 1] || 1
+  const at: { p: XYZ; t: number }[] = []
+  line.forEach((p, i) => {
+    if (i % (STEPS / steps) === 0) at.push({ p, t: reach[i] / total })
+  })
+  return at
+}
+
+export function faceMesh(map: CarMap, panel: string, face: Face, n = 8, steps = 4): Mesh {
+  const grid = faceGrid(map, panel, face, n)
+  const points: XYZ[] = []
+  const put = (p: XYZ) => points.push(p) - 1
+  const inside = Array.from({ length: n - 1 }, (_, i) => Array.from({ length: n - 1 }, (_, j) => put(grid[i + 1][j + 1])))
+  const triangles: Mesh['triangles'] = []
+  for (let i = 0; i < n - 2; i++)
+    for (let j = 0; j < n - 2; j++) {
+      const [a, b, c, d] = [inside[i][j], inside[i + 1][j], inside[i + 1][j + 1], inside[i][j + 1]]
+      triangles.push([a, b, c], [a, c, d])
+    }
+
+  // The ring between the inside and the border.
+  const m = n - 2
+  const inner = [
+    inside.map((row) => row[0]),
+    inside[m].slice(),
+    inside.map((row) => row[m]).reverse(),
+    inside[0].slice().reverse(),
+  ]
+  const corner = face.map((walk) => put(map.points[walk[0]]))
+  for (let k = 0; k < 4; k++) {
+    const walk = face[k]
+    const start = corner[k] ?? corner[0]
+    const samples = walk ? border(map, walk, steps) : []
+    const last = samples.length - 1
+    const outer = walk ? samples.map(({ p, t }, i) => ({ t, at: i === 0 ? start : i === last ? corner[(k + 1) % face.length] : put(p) })) : [{ t: 0, at: start }]
+    let [o, i] = [0, 0]
+    while (o < outer.length - 1 || i < m) {
+      const next = o < outer.length - 1 && (i === m || (outer[o].t + outer[o + 1].t) / 2 <= (i + 1.5) / n)
+      if (next) triangles.push([outer[o].at, outer[++o].at, inner[k][i]])
+      else triangles.push([outer[o].at, inner[k][i + 1], inner[k][i++]])
+    }
+  }
+  return { points, triangles }
+}
