@@ -125,6 +125,21 @@ describe('the coupe map', () => {
       }
   })
 
+  it('keeps the window frame one width beside the front window', () => {
+    const flat = (name: string) => trace(MAP, name).map(([x, y]): XY => [x, y])
+    const inner = flat('windowLine')
+    const near = ([x, y]: XY) =>
+      Math.min(...inner.slice(1).map((b, i) => {
+        const a = inner[i]
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)))
+        return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
+      }))
+    // From just above the hood to where the rear window starts to open the frame.
+    const outer = [...flat('windshieldEdge'), ...flat('roofEdge')].filter(([x]) => x > 240 && x < 440)
+    for (const p of outer) expect(Math.abs(near(p) - 8), `x ${p[0]}`).toBeLessThan(1)
+  })
+
   it('names places that exist', () => {
     for (const place of Object.values(MAP.places)) if ('panel' in place) expect(MAP.panels).toHaveProperty(place.panel)
   })
