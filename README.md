@@ -2,7 +2,7 @@
 
 **Design your own scale-model cars in 3D, then collect them.**
 
-A desktop web app where car fans build original scale-model cars from body archetypes, shape them, dress them, render them in different styles, and keep them in a personal garage. Built for fun and experimentation, and as a portfolio piece.
+A desktop web app where car fans start from a preloaded car, change its shape in 2D, see it in 3D, paint it, photograph it and keep it in a personal gallery. Built for fun and experimentation, and as a portfolio piece.
 
 ## Why
 Inspired by scale-model car collecting and car-drawing techniques. No real cars or brands: every car is an original, built from an archetype that keeps its own signature line.
@@ -10,19 +10,34 @@ Inspired by scale-model car collecting and car-drawing techniques. No real cars 
 ## Who
 Car fans and collectors. Desktop first.
 
-## Plan
+## The plan
 ```mermaid
 flowchart LR
-  G["<b>Garage</b><br/>Keep your collection"] -- New car --> D["<b>2D Workshop</b><br/>Draw the car"]
-  D -- Build --> T["<b>3D Workshop</b><br/>Finish the car"]
-  T -- Edit shape --> D
+  G["<b>Gallery</b><br/>Your saved cars"] -- New car --> D["<b>2D Workshop</b><br/>Edits the shape"]
+  D -- Render in 3D --> T["<b>3D Workshop</b><br/>Edits the visual details"]
   T -- Save --> G
+  G -- Open a car --> T
+  T -- Edit shape --> D
 ```
-The 2D Workshop is the core of the app. What each place includes is still being defined, starting with the 2D Workshop.
+
+| Path | Steps |
+|---|---|
+| New car | Gallery → 2D → Render in 3D → 3D → Save → Gallery |
+| Edit the shape | Gallery → 3D → 2D → Render in 3D → 3D → Save → Gallery |
+| Edit the visual details | Gallery → 3D → Save → Gallery |
+
+- **Nothing saves by itself.** Leaving with unsaved changes asks: Save, Don't save or Cancel.
+- **Save replaces the car.** "Save a copy" keeps the old one too.
+- Going to 2D and back keeps unsaved paint. "Don't save" undoes both the shape and the details.
+
+### What each section does
+- **Gallery:** shows your cars and photos, starts a new car, opens a saved one.
+- **2D Workshop:** changes the archetype with controls, in four views, within limits. It owns wheel size and everything that changes the outline. No paint.
+- **Render in 3D:** a button in 2D. It runs the checks, sends the car's data and shows a loading state. If the shape goes too far, it offers "Back to default" or "Close". If it fails, you keep the last good model.
+- **3D Workshop:** turns the car around, changes paint and decals, takes photos, saves. It never draws a new shape.
 
 ## Archetypes
-An archetype = **signature line** (fixed) + **proportions** (sliders) + **wheels**.
-The sliders stretch the line but never change its type.
+An archetype is a preloaded car: a 2D blueprint + an approved 3D model + limits. You never start from zero, and you edit a copy.
 
 | Archetype | Signature line |
 |---|---|
@@ -30,60 +45,72 @@ The sliders stretch the line but never change its type.
 | Muscle | Long hood, short trunk, flat roof, kick-up over the rear wheel |
 | SUV | Upright boxy cabin, high beltline, tall ground clearance |
 
-### How a signature line is defined
-1. Draw one original car per archetype: side, front and rear views on the wheel grid.
-2. Mark its hardpoints.
-3. Write the rules that keep it recognizable (coupe: the roof falls to the tail in one sweep).
-4. Set the sliders' min and max, so every car keeps its line.
+- Limits keep the signature line recognizable.
+- Archetypes share the **names** of points and panels, not their positions. Each can turn points off or add its own.
+- Coupe comes first. Muscle and SUV wait until the coupe passes the proof (see [ROADMAP.md](ROADMAP.md)).
 
-Coupe is in the 2D editor. Muscle and SUV have an approved base shape and are not in the editor yet.
+## Measures: pixels
+- **One box for every car: 800 long × 600 wide × 400 high.** It is the drawing space; each archetype has its own tighter limits.
+- **One wheel = 100 px.** This is a fixed unit, even if a car has bigger or smaller wheels.
+- Every point has the same x, y, z in 2D and in 3D. Zoom never changes the numbers.
+- Whole numbers in the controls, decimals inside the app.
 
-Hardpoints: front bumper · hood front · cowl (windshield base) · roof start · roof end · tail top · rear bumper · beltline · ground clearance.
+*The code still uses meters and 1:64. It changes together with the coupe map.*
 
-## Shape system: real measures, scale, wheel units
-```
-REAL WORLD (truth)        SCALE 1:64                 WHEEL UNITS (drawing tool)
-car in meters      ÷64 →  car in cm on the desk      proportions counted in wheels
-4.5 m coupe               7.0 cm                     ~7 wheels long
-```
-- **Cars are stored in real meters.**
-- **Scale is a display conversion:** "your car measures 7.2 cm at 1:64". v1 has one scale: **1:64**.
-- **Metric everywhere** (cm / mm). Inches only to name rims, as the industry does.
-- **1 unit = one whole 15" wheel with tire ≈ 63 cm real ≈ 1 cm at 1:64. The unit never changes.**
-- **Wheel size is a separate choice**, so the same body can take small or large wheels. Wheels are anchors; the body and arches adapt around them.
-- **Box limit: 8 × 5 cm** at 1:64 → max ~5.1 m real length (~8 units), max width 5 cm. True scale, no "fit the box" shrinking.
+## What 2D sends to 3D
+| Information | What it is |
+|---|---|
+| Archetype and version | The preloaded car it starts from. A saved car keeps its version |
+| Points | A name and x, y, z |
+| Lines | Which points they join; straight or curved; from sharp to soft |
+| Roundness | How much each panel bulges, along and across. The starting value comes from the approved model |
+| Wheels and arches | Wheel size and position; center, radius and lip of each arch |
+| Openings | Outline and depth of windows, lights and grille |
 
-| Rim | Whole wheel (real) | At 1:64 |
+**3D never guesses.** The surface between the lines comes from the approved model and moves by a fixed rule. If two views disagree, the side view wins.
+
+## How 3D renders
+1. **Load** the archetype's approved model.
+2. **Move** its points to the new shape. Points in between keep their place between their neighbors.
+3. **Smooth** the surfaces and keep the sharp edges. Arches stay round.
+4. **Fit** glass, lights and wheels.
+5. **Check** against the four views, with a clear pass or fail.
+
+The check proves the lines, not the look, so the user also approves each base model by eye, in clay.
+
+## A saved car
+| Half | Who changes it | What it holds |
 |---|---|---|
-| 13" | ~57 cm | 0.9 cm |
-| 16" | ~65 cm | 1.0 cm |
-| 20" | ~74 cm | 1.2 cm |
+| Shape | Only 2D | Archetype, version, points, lines, roundness, wheels, openings |
+| Visual details | Only 3D | Paint and decals. They hold on to part names, so they stay when the shape changes |
 
-Off-road tires are named by whole-wheel size (e.g. "33 inch"); use that convention when testing large wheels.
+It also has a list of added parts, empty in v1.
 
 ## v1 scope
-*Starting point. It will change as each workshop is defined.*
-
 | Area | v1 |
 |---|---|
-| Archetypes | Coupe, Muscle, SUV |
-| Scale | 1:64 · metric · 8 × 5 cm box limit |
-| Model style | Original, no logos · simplified scale-model look · soft edges · tinted windows, no interior |
-| Shape (units) | Wheelbase (2.5–6 to explore), front/rear overhang, roof height, width, ride height |
-| Wheels | 3 rim presets 13" / 16" / 20" (large off-road wheels still to test) · 3 rims · 1 tire |
-| Parts | 2 front bumpers |
-| Paint | Palette + custom color · gloss / metallic / matte · second color (roof or lower body) · rim color |
-| Decals | Race number · 2–3 stripe styles |
-| Render styles | Base (our own) · Realistic · Clay · Glass |
-| Collect | Collector card screenshot · saved garage |
+| Archetypes | Coupe first, then Muscle and SUV |
+| Shape | Proportions, roof, hood, wheel size, bumper points. Doors, arches, lights and grille stay as in the blueprint |
+| Visual details | Paint and decals |
+| Looks | Wireframe (grey with lines) · Clay · Realistic · Base (not defined yet) |
+| Photos | Taken in the 3D Workshop, shown in the Gallery |
+| Saving | In the browser, no login |
 
-**Not in v1:** low-poly style, more archetypes, other scales (1:43, 1:24…), liveries, accounts, mobile.
+**Later:** parts (v2), accounts with a login and database service, poster mode (3D photo + 2D blueprint), more archetypes, mobile.
+
+### Room for parts (v2)
+Rims, body kits, snorkels, bars and similar parts are a bigger feature, defined later. v1 only leaves room:
+1. Rims, bumpers and lights are separate pieces, not one block with the body.
+2. Each car has named places where a part could attach: wheels, bumpers, hood, roof, sides.
+3. The saved car's list of added parts.
+
+One rule for both versions: **everything with a shape passes through the 2D Workshop first.**
 
 ## Base visual style
-**Not defined yet.** Research first: stylized 3D render, soft 3D illustration, 3D diorama, miniature render, 3D editorial illustration, grainy 3D render, clay render. Sources: Behance, Dribbble, ArtStation, Awwwards (three.js), Pinterest.
+**Not defined yet, and it can wait.** Research first: stylized 3D render, soft 3D illustration, 3D diorama, miniature render, 3D editorial illustration, grainy 3D render, clay render. Sources: Behance, Dribbble, ArtStation, Awwwards (three.js), Pinterest.
 
 ## How
-Everything runs in the browser. The 2D drawing holds the car's measures and points, and Three.js builds the 3D car from them. No Blender.
+Everything runs in the browser. The 2D drawing holds the car's points and lines, and Three.js moves the approved 3D model to match them. No Blender.
 
 | Layer | Pick |
 |---|---|
@@ -98,6 +125,6 @@ Everything runs in the browser. The 2D drawing holds the car's measures and poin
 - `/lab/3d`: the 3D tests that become the 3D Workshop.
 - `/`: a first wireframe of the app, from before this plan.
 
-The app doesn't link to the labs yet.
+The app doesn't link to the labs yet. All three are from before this plan.
 
-See [ROADMAP.md](ROADMAP.md) for the backlog.
+See [ROADMAP.md](ROADMAP.md) for the next steps.
