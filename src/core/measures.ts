@@ -1,4 +1,4 @@
-// Shared measure rules (README › Shape system). Real meters are the truth.
+// Old measures, in real meters. New code uses pixels.ts. These stay until both labs stop using them.
 
 /** 1 wheel unit = one whole 15" wheel with tire, in real meters. Never changes. */
 export const UNIT_M = 0.63

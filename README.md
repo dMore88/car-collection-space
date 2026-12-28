@@ -55,7 +55,7 @@ An archetype is a preloaded car: a 2D blueprint + an approved 3D model + limits.
 - Every point has the same x, y, z in 2D and in 3D. Zoom never changes the numbers.
 - Whole numbers in the controls, decimals inside the app.
 
-*The code still uses meters and 1:64. It changes together with the coupe map.*
+*The coupe map and the shared code have the pixels. The two labs still draw with the old meters and move over step by step.*
 
 ## What 2D sends to 3D
 | Information | What it is |

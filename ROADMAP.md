@@ -9,7 +9,7 @@ Plan → user's OK → branch → PR → preview → user's OK → merge to main
 ## Now: prove the plan with one coupe
 Nothing else starts before step 6 passes.
 
-1. [ ] **Coupe map (2D):** points, lines, panels, roundness and places for parts, in pixels
+1. [ ] **Coupe map (2D):** points, lines, panels, roundness and places for parts, in pixels. Structure approved; the rear's proportions change next
 2. [ ] **User approves** the four corrected views
 3. [ ] **Base coupe (3D):** built on that map
 4. [ ] **User approves** the model in flat colors, like a regular car (not one color per panel). Two rounds at most; after that, change the method

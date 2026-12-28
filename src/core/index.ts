@@ -1,4 +1,6 @@
-// Owned by the coordinator: units, 1:64 scale, 8 × 5 cm box, shared types.
+// Owned by the coordinator: pixels and the car map, shared types, and the old meters.
+export * from './pixels'
+export * from './carMap'
 export * from './measures'
 export * from './hardpoints'
 export * from './limits'
