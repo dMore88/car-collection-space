@@ -30,3 +30,7 @@ export { DRAWINGS, type DrawnType } from './drawings'
 export { DEFAULT_TOP, coupePlan, coupeTopView, type Top, type TopKey, type TopPoint, type TopView } from './plan'
 export { BODY_RANGE, CUTS, ROWS, type BodyControl, type BodyEdits, type Row, type XYZ } from './body'
 export { bodyForLab3D, type BodyFor3D } from './surface'
+// The car file the workshop's Copy JSON button makes: every point, line and panel, in pixels.
+//   readCar(text) → CarFile, or an error that says what is wrong with the text
+export { FORMAT, FORMAT_VERSION, carFile, readCar, writeCar, type CarFile } from './map/file'
+export { faceMesh, stretches, trace, type CarMap } from './map/map'

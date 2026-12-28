@@ -46,6 +46,8 @@ export interface Opening {
   open?: boolean
   /** Pressed in (−) or standing out (+), px. Zero is only a line on the body. */
   depth: number
+  /** How far its corners are rounded, px. Sharp when missing. */
+  round?: number
   drawn: readonly View[]
 }
 

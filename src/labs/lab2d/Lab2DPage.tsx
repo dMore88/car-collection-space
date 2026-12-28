@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { BOX_MAX_M, unitsToM } from '../../core'
 import { isBody, isLine, isPoint, isSize, isTop, rangeOf, type ControlKey } from './controls'
@@ -24,6 +24,9 @@ import { formatUnits } from './format'
 import { DRAWINGS, isDrawn, type DrawnType } from './drawings'
 import { Inspections } from './Inspections'
 import { useInspections } from './useInspections'
+import { MapWorkshop } from './map/MapWorkshop'
+import { AnchorRow, Group, Stepper, heading } from './panel'
+import { bandOf, round } from './steps'
 import { coupePlan, type Top, type TopKey } from './plan'
 import { ANCHOR_PARTS, MOVES, anchorControls, moveLabel, partOf, runsForward, type Anchor, type AnchorKey, type PartId } from './points'
 
@@ -42,107 +45,14 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
 ]
 type Edits = PointEdits & BodyEdits
 
-const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d
-
-/** A part of the car. One is open at a time. */
-function Group({ title, hint, open, onToggle, children }: { title: string; hint: string; open: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <section className="border-t border-neutral-200">
-      <h2>
-        <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 py-2.5 text-left text-xs hover:bg-neutral-50">
-          <span aria-hidden="true" className={`text-neutral-500 transition-transform ${open ? 'rotate-90' : ''}`}>
-            ›
-          </span>
-          <span className="font-semibold text-neutral-900">{title}</span>
-          <span className="ml-auto text-neutral-500">{hint}</span>
-        </button>
-      </h2>
-      {open && <div className="pb-3">{children}</div>}
-    </section>
-  )
-}
-
-/** One control in the list; its sliders open right below its name. */
-function AnchorRow({ anchor: { key, name }, open, onToggle, children }: { anchor: Anchor; open: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <li>
-      <button type="button" id={`anchor-${key}`} aria-expanded={open} onClick={onToggle} className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-neutral-50">
-        <span className={open ? 'font-semibold' : ''}>{name}</span>
-        <span aria-hidden="true" className={`ml-auto text-neutral-500 transition-transform ${open ? 'rotate-90' : ''}`}>
-          ›
-        </span>
-      </button>
-      {open && <div className="space-y-2 pb-3 pt-1">{children}</div>}
-    </li>
-  )
-}
-
-interface StepperProps {
-  id: ControlKey
-  label: string
-  /** The control it belongs to, for screen readers. */
-  of: string
-  range: { min: number; max: number; step: number }
-  value: number
-  format: (v: number) => string
-  /** The rules at a given value of this control. */
-  checksAt: (v: number) => CoupeCheck[]
-  onChange: (v: number) => void
-  onActive: () => void
-  /** The control in use, marked in blue. */
-  isActive: boolean
-}
-
-function Stepper({ id, label, of, range: { min, max, step }, value, format, checksAt, onChange, onActive, isActive }: StepperProps) {
-  const snap = (v: number) => round(Math.min(max, Math.max(min, v)), 2)
-  // Which steps break a rule. Rules this control can't fix (broken at every step)
-  // are left out, so red always points at the control to move.
-  const steps = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => checksAt(round(min + i * step, 2)))
-  const fixable = steps[0].map((_, r) => steps.some((s) => s[r].pass))
-  const band = steps.map((s) => s.every((c, r) => c.pass || !fixable[r]))
-  const button = 'h-7 w-7 shrink-0 rounded border border-neutral-300 text-base leading-none hover:bg-neutral-100 disabled:opacity-30'
-
-  return (
-    <div onPointerDownCapture={onActive} onFocusCapture={onActive} className={`-mx-2 rounded px-2 py-1 ${isActive ? 'bg-blue-50' : ''}`}>
-      <div className="flex items-baseline justify-between text-xs">
-        <label htmlFor={id} className="font-medium text-neutral-800">
-          <span className="sr-only">{of}: </span>
-          {label}
-        </label>
-        <output htmlFor={id} className="font-semibold tabular-nums">
-          {format(value)}
-        </output>
-      </div>
-      <div className="mt-1 flex items-start gap-2">
-        <button type="button" className={button} aria-label={`${of}, ${label}: less`} disabled={value <= min} onClick={() => onChange(snap(value - step))}>
-          −
-        </button>
-        <div className="min-w-0 flex-1">
-          <input id={id} type="range" className="block w-full accent-neutral-900" min={min} max={max} step={step} value={value} onChange={(e) => onChange(snap(Number(e.target.value)))} />
-          {/* One mark per step, centered under the thumb's travel */}
-          <div className="mx-[7px] mt-0.5 flex justify-between" aria-hidden="true">
-            {band.map((ok, i) => (
-              <span key={i} className={`h-1.5 w-0.5 ${ok ? 'bg-neutral-300' : 'bg-red-500'}`} />
-            ))}
-          </div>
-        </div>
-        <button type="button" className={button} aria-label={`${of}, ${label}: more`} disabled={value >= max} onClick={() => onChange(snap(value + step))}>
-          +
-        </button>
-      </div>
-    </div>
-  )
-}
-
 const signedCm = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} cm`
-
-const heading = 'text-xs font-semibold text-neutral-900'
 
 export function Lab2DPage() {
   const [query] = useSearchParams()
   const asked = query.get('car')
   const type = isDrawn(asked) ? asked : 'coupe'
-  return <Workshop key={type} type={type} />
+  // The coupe has its map. The muscle car keeps its first drawing until it gets one.
+  return type === 'coupe' ? <MapWorkshop /> : <Workshop key={type} type={type} />
 }
 
 function Workshop({ type }: { type: DrawnType }) {
@@ -184,7 +94,8 @@ function Workshop({ type }: { type: DrawnType }) {
       isPoint(k) || isBody(k) ? { ...e, [k]: v } : e,
       type,
     )
-  const { inspections, marks, toFix, start, clear } = useInspections(g)
+  const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
+  const { inspections, marks, toFix, clear } = useInspections(g, checks)
   const fixing = (all: CoupeCheck[]) => all.filter((c) => toFix.includes(c.label))
   // Rounding the side outline never affects a rule, so the checks skip that work.
   const sharp = Object.fromEntries(Object.entries(edits).filter(([k]) => !(isPoint(k as ControlKey) && k.endsWith(':round')))) as Edits
@@ -232,7 +143,7 @@ function Workshop({ type }: { type: DrawnType }) {
       range: s < 0 ? { min: 0 - max, max: 0 - min, step } : { min, max, step },
       value: 0 + s * within(key, valueOf(key)),
       format: isSize(key) && own ? (v: number) => `${formatUnits(v)} wheels` : isLine(key) || key.toLowerCase().endsWith('round') ? String : (v: number) => signedCm(Math.round(cmOf(key, v))),
-      checksAt: (v: number) => checksAt(key)(s * v),
+      band: bandOf(s < 0 ? { min: 0 - max, max: 0 - min, step } : { min, max, step }, (v) => checksAt(key)(s * v)),
       onChange: (v: number) => change(key)(s * v),
       onActive: () => setActive(key),
       isActive: active === key,
@@ -326,7 +237,7 @@ function Workshop({ type }: { type: DrawnType }) {
 
       <section className="relative min-h-0 bg-white">
         <CoupeDrawing g={g} base={base} marks={marks} show={show} anchor={anchor} onPick={pick} onNudge={nudge} />
-        <Inspections inspections={inspections} onRun={type === 'coupe' ? start : undefined} sizes={sizes} />
+        <Inspections inspections={inspections} sizes={sizes} />
       </section>
     </div>
   )

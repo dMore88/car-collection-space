@@ -15,7 +15,7 @@ const onArch = (wheel: Wheel, side: -1 | 0 | 1, y: number, z: number): XYZ => [W
 const POINTS = {
   // Center line, from the front chin over the car to the rear one.
   frontChin: [11.3, 27, 0], noseLow: [2.3, 61, 0], frontBumper: [0, 80.6, 0], noseTop: [9.7, 95, 0], hoodFront: [38.1, 111.3, 0], hoodMiddle: [120, 131.6, 0], cowl: [215.4, 143.5, 0],
-  windshieldMiddle: [262, 171.7, 0], roofStart: [308.1, 192, 0], roofTop: [367, 200, 0], roofEnd: [446.2, 190.4, 0], rearWindowMiddle: [500, 177.8, 0], trunkStart: [556.7, 162.1, 0], rearWindowEnd: [620.8, 152.5, 0],
+  windshieldMiddle: [262, 171.7, 0], roofStart: [308.1, 192, 0], roofTop: [367, 200, 0], roofRear: [406.6, 197.3, 0], roofEnd: [446.2, 190.4, 0], rearWindowHigh: [504.4, 176.6, 0], rearWindowLow: [562.6, 160.9, 0], rearWindowEnd: [620.8, 152.5, 0], trunkMiddle: [629.9, 152.2, 0],
   tailTop: [639, 152.1, 0], tailCut: [636.2, 135.6, 0], rearBumper: [660, 107, 0], bumperLineCenter: [657.4, 77.7, 0], tailLow: [655.3, 61.5, 0], rearChin: [643.8, 27, 0],
   // Hood, windshield and roof.
   hoodCorner: [25, 98, 62], hoodSide: [48, 111.6, 66.5], hoodSideMiddle: [120, 129.6, 74.5], windshieldBase: [220.3, 143.9, 55], windshieldFoot: [225.8, 144.4, 79],
@@ -58,8 +58,8 @@ const arch = (wheel: Wheel, points: P[]): Line => ({ points, kind: { arcOf: whee
 const LINES = {
   // Along the car.
   center: line(
-    ['frontChin', 'noseLow', 'frontBumper', 'noseTop', 'hoodFront', 'hoodMiddle', 'cowl', 'windshieldMiddle', 'roofStart', 'roofTop', 'roofEnd', 'rearWindowMiddle', 'trunkStart', 'rearWindowEnd', 'tailTop', 'tailCut', 'rearBumper', 'bumperLineCenter', 'tailLow', 'rearChin'],
-    0, ['side'], { noseLow: 0.4, noseTop: 0.5, hoodFront: 0.6, cowl: 1, rearWindowEnd: 0.2, tailTop: 1, tailCut: 1, rearBumper: 0.7, tailLow: 0.5 },
+    ['frontChin', 'noseLow', 'frontBumper', 'noseTop', 'hoodFront', 'hoodMiddle', 'cowl', 'windshieldMiddle', 'roofStart', 'roofTop', 'roofRear', 'roofEnd', 'rearWindowHigh', 'rearWindowLow', 'rearWindowEnd', 'trunkMiddle', 'tailTop', 'tailCut', 'rearBumper', 'bumperLineCenter', 'tailLow', 'rearChin'],
+    0, ['side'], { noseLow: 0.4, noseTop: 0.5, hoodFront: 0.6, cowl: 1, tailTop: 1, tailCut: 1, rearBumper: 0.7, tailLow: 0.5 },
   ),
   hoodEdge: line(['hoodCorner', 'hoodSide', 'hoodSideMiddle', 'windshieldFoot'], 0.6, ['top', 'front'], { hoodSide: 0.3 }),
   windshieldEdge: line(['windshieldFoot', 'windshieldLowSide', 'windshieldSide', 'windshieldHighSide', 'windshieldTop'], 0.8, ['side', 'top', 'front']),
@@ -88,13 +88,14 @@ const LINES = {
   windshieldHigh: line(['roofStart', 'windshieldHeader', 'windshieldTop'], 0.5, ['side', 'top', 'front']),
   rearWindowHigh: line(['roofEnd', 'rearWindowHeader', 'rearWindowTop'], 0.5, ['side', 'top', 'rear']),
   rearWindowLow: line(['rearWindowEnd', 'rearWindowBase', 'rearWindowFoot'], 0.6, ['side', 'top', 'rear']),
-  trunkSide: line(['rearWindowFoot', 'tailLipCorner'], 0.3),
+  trunkSide: line(['rearWindowFoot', 'tailLipCorner'], 0.6, ['top']),
   tailLipLine: line(['tailTop', 'tailLip', 'tailLipCorner', 'tailCorner'], 0.9, ['top']),
   tailCutLine: line(['tailCut', 'tailCutSide', 'tailCutCorner', 'tailCorner'], 0.7),
   // Short lines that close the panels.
   windshieldPillarFoot: straight(['windshieldFoot', 'windowFront'], 0.5, ['side', 'top']),
   windshieldPillarTop: straight(['windshieldTop', 'windowRise'], 0),
   rearPillarTop: straight(['rearWindowTop', 'windowRearLow'], 0),
+  rearPillarSide: straight(['windowTip', 'rearWindowSide'], 0),
   rearPillarFoot: straight(['rearWindowFoot', 'cabinRear'], 0.4, ['top']),
   tailLipEnd: straight(['tailLipCorner', 'tailCutCorner'], 0.5),
   noseSide: line(['noseCorner', 'frontCorner', 'lowFrontCorner', 'sillFrontCorner'], 0.1),
@@ -145,7 +146,8 @@ const PANELS = {
   windowFrame: body(0, 0,
     [['windowFront', 'windowRise'], ['windowRise', 'windshieldTop'], ['windshieldTop', 'windshieldFoot'], ['windshieldFoot', 'windowFront']],
     [['windowRise', 'windowRearLow'], ['windowRearLow', 'rearWindowTop'], ['rearWindowTop', 'windshieldTop'], ['windshieldTop', 'windowRise']],
-    [['windowEnd', 'cabinRear'], ['cabinRear', 'rearWindowFoot'], ['rearWindowFoot', 'rearWindowTop'], ['rearWindowTop', 'windowRearLow', 'windowTip', 'windowEnd']],
+    [['windowTip', 'rearWindowSide'], ['rearWindowSide', 'rearWindowTop'], ['rearWindowTop', 'windowRearLow'], ['windowRearLow', 'windowTip']],
+    [['windowEnd', 'cabinRear'], ['cabinRear', 'rearWindowFoot', 'rearWindowSide'], ['rearWindowSide', 'windowTip'], ['windowTip', 'windowEnd']],
   ),
   frontFender: body(0, 0,
     [['noseCorner', 'shoulderDoorFront'], ['shoulderDoorFront', 'windowFront', 'windshieldFoot'], ['windshieldFoot', 'hoodCorner'], ['hoodCorner', 'noseCorner']],

@@ -1,9 +1,8 @@
 // The rules stay hidden until an inspection goes through them, one at a time. Its result
 // is about the car it saw: change the car, and it needs a new inspection.
 
-import { useEffect, useMemo, useState } from 'react'
-import { BOX_MAX_M } from '../../core'
-import { coupeChecks, type CoupeCheck, type CoupeGeometry, type Mark } from './coupe'
+import { useEffect, useState } from 'react'
+import type { CoupeCheck, Mark } from './coupe'
 
 export type Kind = 'signature' | 'wheel'
 export interface Inspection {
@@ -17,10 +16,10 @@ export interface Inspection {
 /** Time each rule takes, ms: long enough to see its spinner go round. */
 const TURN = 500
 
-export function useInspections(g: CoupeGeometry) {
-  const checks = useMemo(() => coupeChecks(g, BOX_MAX_M), [g])
-  const [run, setRun] = useState<{ g: CoupeGeometry; kind: Kind; turn: number } | null>(null)
-  const [done, setDone] = useState<Partial<Record<Kind, { g: CoupeGeometry; broken: string[] }>>>({})
+/** `g` is the car the rules are about: another one stops the inspection. */
+export function useInspections(g: object, checks: CoupeCheck[]) {
+  const [run, setRun] = useState<{ g: object; kind: Kind; turn: number } | null>(null)
+  const [done, setDone] = useState<Partial<Record<Kind, { g: object; broken: string[] }>>>({})
   const running = run?.g === g ? run : null // a change to the car stops the inspection
 
   useEffect(() => {

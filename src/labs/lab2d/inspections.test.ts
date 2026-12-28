@@ -12,7 +12,7 @@ it('a broken car says nothing until it is inspected', () => {
   expect(coupeChecks(broken, BOX_MAX_M).some((c) => !c.pass)).toBe(true)
   let seen!: ReturnType<typeof useInspections>
   const Probe = () => {
-    seen = useInspections(broken)
+    seen = useInspections(broken, coupeChecks(broken, BOX_MAX_M))
     return null
   }
   renderToStaticMarkup(createElement(Probe))

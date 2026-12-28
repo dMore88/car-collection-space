@@ -63,9 +63,11 @@ interface InspectionsProps {
   /** Left out while this car type has no rules yet: only the measures show. */
   onRun?: (kind: Kind) => void
   sizes: [label: string, meters: number][]
+  /** What goes beside the icons. */
+  children?: ReactNode
 }
 
-export function Inspections({ inspections, onRun, sizes }: InspectionsProps) {
+export function Inspections({ inspections, onRun, sizes, children }: InspectionsProps) {
   const [open, setOpen] = useState<Panel | null>(null)
   const current = open && open !== 'measures' ? inspections[open] : null
   const busy = Object.values(inspections).some((i) => i.status === 'running')
@@ -79,6 +81,7 @@ export function Inspections({ inspections, onRun, sizes }: InspectionsProps) {
       }}
     >
       <div className="flex gap-2.5">
+        {children}
         {(onRun ? (['signature', 'wheel', 'measures'] as const) : (['measures'] as const)).map((panel) => {
           const list = panel === 'measures' ? null : inspections[panel]
           const { broken, text } = list ? statusOf(list) : { broken: 0, text: '' }

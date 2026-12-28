@@ -3,6 +3,7 @@
 //   side: x, y · top: x, z · front and rear: z, y
 
 import { faceGrid, trace, type CarMap, type View, type XYZ } from './map'
+import type { Sizes } from './shape'
 
 export type XY = readonly [number, number]
 export const VIEWS: View[] = ['side', 'front', 'rear', 'top']
@@ -50,8 +51,21 @@ function outlineOf(map: CarMap, view: View): XY[] {
   return [[0, half[0][1]], ...half, [0, top]]
 }
 
-export const viewOf = (map: CarMap, view: View): MapView => ({
-  outline: outlineOf(map, view),
+export const viewOf = (map: CarMap, view: View, outline = outlineOf(map, view)): MapView => ({
+  outline,
   lines: Object.entries(map.lines).filter(([, l]) => l.drawn?.includes(view)).map(([name]) => ({ name, points: trace(map, name).map((p) => see(view, p)) })),
   openings: Object.entries(map.openings).filter(([, o]) => o.drawn.includes(view)).map(([name, o]) => ({ name, points: o.points.map((p) => see(view, p)), open: !!o.open })),
 })
+
+/** Everything a car needs to be drawn, worked out once. */
+export interface DrawnMap {
+  map: CarMap
+  /** In wheels. */
+  sizes: Sizes
+  views: Record<View, MapView>
+}
+export const drawnMap = (map: CarMap, sizes: Sizes): DrawnMap => {
+  const front = viewOf(map, 'front')
+  // The front and the rear share one outline, and it is the slow part.
+  return { map, sizes, views: { side: viewOf(map, 'side'), top: viewOf(map, 'top'), front, rear: viewOf(map, 'rear', front.outline) } }
+}
