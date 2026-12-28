@@ -5,6 +5,9 @@
 //
 // Real meters: x from the front bumper, z = half width from the center line.
 
+import { drawingOf } from './drawings'
+import { COUPE, DEFAULT_TOP } from './drawings/coupe'
+import type { Drawing } from './drawings/drawing'
 import type { Car, PlanKey, PlanPoint } from './car'
 import { LINE_MAX, between, coupeParams, type CoupeParams } from './coupe'
 
@@ -29,18 +32,7 @@ export interface TopView {
 export type TopKey = `${PlanKey}${'Z' | 'X' | 'Round'}`
 /** 0 to 10. Z: in to out. X: forward to back. Round: sharp to soft. */
 export type Top = Record<TopKey, number>
-export const DEFAULT_TOP: Top = { frontZ: 5, frontX: 5, frontRound: 2, middleZ: 5, middleX: 5, middleRound: 6, rearZ: 5, rearX: 5, rearRound: 7 }
-
-/**
- * Where each anchor sits at steps 0, 5 (as drawn) and 10. Shares, not meters, so
- * the anchors move with the car: z of the half body width; x of the room in front
- * of the front tire, between the tires, and behind the rear tire.
- */
-const PLACE: Record<PlanKey, { z: readonly [number, number, number]; x: readonly [number, number, number] }> = {
-  front: { z: [0.4, 0.608, 0.88], x: [0.05, 0.213, 0.6] },
-  middle: { z: [0.8, 0.87, 1], x: [0.22, 0.4217, 0.72] },
-  rear: { z: [0.55, 0.889, 0.96], x: [0.4, 0.6843, 0.95] },
-}
+export { DEFAULT_TOP }
 
 /** The three stretches of the car the anchors live in: [start, length]. */
 function rooms({ frontAxle, rearAxle, length, radius }: { frontAxle: number; rearAxle: number; length: number; radius: number }): Record<PlanKey, [number, number]> {
@@ -52,13 +44,13 @@ function rooms({ frontAxle, rearAxle, length, radius }: { frontAxle: number; rea
 }
 
 /** Puts the anchors where the sliders say. */
-export function coupePlan(p: CoupeParams, top: Top = DEFAULT_TOP): Record<PlanKey, PlanPoint> {
+export function coupePlan(p: CoupeParams, top: Top = DEFAULT_TOP, { plan: { place } }: Drawing = COUPE): Record<PlanKey, PlanPoint> {
   const frontAxle = p.frontOverhang
   const rearAxle = frontAxle + p.wheelbase
   const room = rooms({ frontAxle, rearAxle, length: rearAxle + p.rearOverhang, radius: p.wheelDiameter / 2 })
   const anchor = (k: PlanKey): PlanPoint => ({
-    x: room[k][0] + room[k][1] * between(PLACE[k].x, top[`${k}X`]),
-    z: (p.width / 2) * between(PLACE[k].z, top[`${k}Z`]),
+    x: room[k][0] + room[k][1] * between(place[k].x, top[`${k}X`]),
+    z: (p.width / 2) * between(place[k].z, top[`${k}Z`]),
     round: top[`${k}Round`],
   })
   return { front: anchor('front'), middle: anchor('middle'), rear: anchor('rear') }
@@ -75,14 +67,15 @@ function measures({ points, sizes }: Car) {
 export function anchorsOutOfRange(car: Car, plan: Record<PlanKey, PlanPoint>): PlanKey[] {
   const m = measures(car)
   const room = rooms(m)
+  const { place } = drawingOf(car.archetype).plan
   const off = (v: number, [min, , max]: readonly [number, number, number], size: number) => v < min * size - 1e-3 || v > max * size + 1e-3
-  return (['front', 'middle', 'rear'] as const).filter((k) => off(plan[k].z, PLACE[k].z, m.half) || off(plan[k].x - room[k][0], PLACE[k].x, room[k][1]))
+  return (['front', 'middle', 'rear'] as const).filter((k) => off(plan[k].z, place[k].z, m.half) || off(plan[k].x - room[k][0], place[k].x, room[k][1]))
 }
 
 // ── Tires ────────────────────────────────────────────────────────────────
 
 /** Share of the half body width that the outer side of the tire reaches, as in the front view. */
-const TIRE_REACH = 90 / 93
+export const TIRE_REACH = 90 / 93
 
 /** The four tires from above, one side of the car. */
 export function tires(car: Car): { x0: number; x1: number; inner: number; outer: number }[] {
@@ -158,7 +151,7 @@ const FACE = 0.6 // how square the nose and the tail are between the two corners
 export function bodyOutline(car: Car): TopPoint[] {
   const known = edges.get(car)
   if (known) return known
-  const out = traceEdge(car, car.plan ?? coupePlan(coupeParams(car)))
+  const out = traceEdge(car, car.plan ?? coupePlan(coupeParams(car), undefined, drawingOf(car.archetype)))
   edges.set(car, out)
   return out
 }
@@ -189,8 +182,6 @@ function traceEdge(car: Car, plan: Record<PlanKey, PlanPoint>): TopPoint[] {
 
 // ── Cabin and roof ───────────────────────────────────────────────────────
 
-const ROOF_SHARE = 0.668 // roof half width over cabin half width, as in the front view
-
 interface Glasshouse {
   front: number
   back: number
@@ -220,8 +211,9 @@ function glasshouse({ front, back, frontBow, backBow, half, taper, shoulder, bac
 
 /** The car from above, as sampled lines. This is what the page draws and what the 3D Lab reads. A car without a plan gets the default one. */
 export function coupeTopView(car: Car): TopView {
-  const plan = car.plan ?? coupePlan(coupeParams(car))
-  const { cowl, roofStart, roofEnd, tailTop } = car.points
+  const plan = car.plan ?? coupePlan(coupeParams(car), undefined, drawingOf(car.archetype))
+  const { glass } = drawingOf(car.archetype).plan
+  const { cowl, roofStart, roofEnd, deckStart, tailTop } = car.points
   const half = car.sizes.cabinWidth / 2
   const wide = car.sizes.bodyWidth / 2
   // The cabin narrows toward the back when the tail or the doors do.
@@ -229,8 +221,8 @@ export function coupeTopView(car: Car): TopView {
   const rake = roofStart.x - cowl.x
   const slope = tailTop.x - roofEnd.x
   const shoulder = 0.17 * rake
-  const cabin = glasshouse({ front: cowl.x, back: roofEnd.x + 0.933 * slope, frontBow: 0.19 * rake, backBow: 0.14 * slope, half, taper, shoulder, backReach: 0.03 })
-  const roof = glasshouse({ front: roofStart.x, back: roofEnd.x + 0.291 * slope, frontBow: 0.128 * rake, backBow: -0.07 * slope, half: half * ROOF_SHARE, taper, shoulder, backReach: 0.02 })
+  const cabin = glasshouse({ front: cowl.x, back: glass.cabinBack === 'trunk' ? deckStart.x + 0.02 : roofEnd.x + glass.cabinBack * slope, frontBow: glass.cabinBow * rake, backBow: glass.cabinBackBow * slope, half, taper, shoulder, backReach: 0.03 })
+  const roof = glasshouse({ front: roofStart.x, back: roofEnd.x + glass.roofBack * slope, frontBow: glass.roofBow * rake, backBow: glass.roofBackBow * slope, half: half * glass.roofShare, taper, shoulder, backReach: 0.02 })
   return {
     body: bodyOutline(car),
     cabin: cabin.outline,

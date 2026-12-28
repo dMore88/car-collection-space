@@ -3,9 +3,11 @@
 //   z = half width, from the center line out to the right side
 
 import type { Point } from '../../core'
-import { DEFAULT_LINES, buildCoupe, warp, type CoupeGeometry, type CoupeParams, type Lines } from './coupe'
+import { DEFAULT_LINES, buildCoupe, warpOf, type CoupeGeometry, type CoupeParams, type Lines } from './coupe'
 import { widenEnd } from './details'
-import { FRONT, REAR, cornered, type EndArt } from './endViews'
+import { drawingOf, type DrawnType } from './drawings'
+import type { EndArt } from './drawings/drawing'
+import { cornered } from './endViews'
 import type { LabHardpoints } from './model'
 
 /** Upper and lower edge of a side shape at one x. */
@@ -47,9 +49,6 @@ export interface CoupeViews {
   wheel: { diameter: number; radius: number; archRadius: number }
 }
 
-/** The foot of the pillar between the side windows, on the drawing sheet. */
-export const PILLAR_FOOT = [283, 99.8] as const
-
 // ── The paths the page draws ─────────────────────────────────────────────
 // CoupeDrawing renders these same strings and coupeViews reads them back, so the
 // drawing and the 3D can't drift apart. Screen y = −y.
@@ -80,7 +79,7 @@ export function sidePath(g: CoupeGeometry) {
 
 /** Front or rear view: right half of the body, from the roof center to the sill center. */
 export function endPath(g: CoupeGeometry, art: EndArt): string {
-  const w = warp(g.params)
+  const w = warpOf(g)
   return followAnchors(g, mapPath(cornered(art.body, g.lines.corners), w.z, w.y))
 }
 
@@ -184,8 +183,9 @@ function profile(outline: Point[], axles: number[], r: number, R: number, over: 
 }
 
 /** The coupe exactly as the 2D Lab draws it, in meters. */
-export function coupeViews(params: CoupeParams, lines: Lines = DEFAULT_LINES): CoupeViews {
-  const g = buildCoupe(params, lines)
+export function coupeViews(params: CoupeParams, lines: Lines = DEFAULT_LINES, type: DrawnType = 'coupe'): CoupeViews {
+  const { top, ends } = drawingOf(type)
+  const g = buildCoupe(params, lines, top, {}, type)
   const h = g.hardpoints
   const { body, r, R, first } = sidePath(g)
   const belt = h.beltline
@@ -203,8 +203,8 @@ export function coupeViews(params: CoupeParams, lines: Lines = DEFAULT_LINES): C
   const wheels = [axles.front, axles.rear]
   return {
     side: { full: shape(side, wheels), body: shape(clip(side, belt, false), wheels), cabin: shape(clip(side, belt, true), []) },
-    front: half(FRONT),
-    rear: half(REAR),
+    front: half(ends.front),
+    rear: half(ends.rear),
     hardpoints: h,
     beltline: belt,
     axles,

@@ -5,31 +5,12 @@
 import type { Point } from '../../core'
 import { skinOf, type XYZ } from './body'
 import type { CoupeGeometry } from './coupe'
-import { warp } from './coupe'
+import { warpOf } from './coupe'
+import { drawingOf } from './drawings'
+import type { Detail } from './drawings/drawing'
 import { onSkin, type Face } from './onSkin'
 
 type Side = Exclude<Face, 'top'>
-interface Detail {
-  name: string
-  face: Side
-  /** Corners in sheet centimeters: from the center line out (from the nose in the side view), and up. */
-  corners: [number, number][]
-  /** Runs into the center line, so its last side stays open. */
-  open?: boolean
-  /** Pressed in (−) or standing out (+), centimeters. */
-  depth: number
-}
-
-const DETAILS: Detail[] = [
-  { name: 'headlight', face: 'front', corners: [[49, 64.4], [80, 76], [83, 70], [58, 60.6]], depth: -1 },
-  { name: 'grille', face: 'front', corners: [[0, 53], [42, 53], [50, 43], [42, 26.4], [0, 26.4]], open: true, depth: -2 },
-  { name: 'intake', face: 'front', corners: [[62, 39], [87, 42], [84, 27.6], [65, 26.4]], depth: -2 },
-  { name: 'taillight', face: 'rear', corners: [[40, 87.6], [78, 87], [83, 79.4], [51, 80.6]], depth: -0.5 },
-  { name: 'plate', face: 'rear', corners: [[0, 73], [27, 73], [24, 59], [0, 59]], open: true, depth: -1 },
-  { name: 'diffuser', face: 'rear', corners: [[0, 34], [50, 34], [56, 20], [0, 20]], open: true, depth: -2 },
-  { name: 'exhaust', face: 'rear', corners: [[62, 29], [80, 29], [78, 22.6], [64, 22.6]], depth: -2 },
-  { name: 'handle', face: 'side', corners: [[263, 86.6], [280, 87.2], [280, 83], [263, 82.4]], depth: 1 },
-]
 /** The steps each face can see, from the tip of the nose to the tip of the tail. */
 const SEEN: Record<Side, [from: number, to: number]> = { front: [0, 46], rear: [96, 132], side: [1, 131] }
 
@@ -59,14 +40,14 @@ const cache = new WeakMap<object, PlacedDetail[]>()
 export function placeDetails(g: CoupeGeometry): PlacedDetail[] {
   const known = cache.get(g)
   if (known) return known
-  const w = warp(g.params)
+  const w = warpOf(g)
   const closed = (body: CoupeGeometry['body']) => {
     const skin = skinOf(body)
     const [nose, tail] = tips(g).map((p) => skin[0].map(() => p))
     return [nose, ...skin, tail]
   }
   const [plain, skin] = [closed(g.plain), closed(g.body)]
-  const out = DETAILS.map(({ corners, name, face, open, depth }): PlacedDetail => {
+  const out = drawingOf(g.car.archetype).details.map(({ corners, name, face, open, depth }): PlacedDetail => {
     const [from, to] = SEEN[face]
     const points = corners.map(([a, b]): XYZ => {
       const { p, i, j } = onSkin(plain, face, face === 'side' ? w.x(a) : w.z(a, b), w.y(b), from, to)

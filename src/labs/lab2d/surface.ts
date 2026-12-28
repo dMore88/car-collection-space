@@ -4,12 +4,12 @@
 
 import { CUTS, ROWS, type Row, type XYZ } from './body'
 import type { Point } from '../../core'
-import { warp, type CoupeGeometry } from './coupe'
+import { warpOf, type CoupeGeometry } from './coupe'
+import { drawingOf } from './drawings'
 import { placeDetails, tips } from './details'
 import { END_STEPS, STEPS, fittedSkin } from './fit'
 import { onSkin } from './onSkin'
 import { tires, type TopPoint } from './plan'
-import { PILLAR_FOOT } from './views'
 
 export interface BodyFor3D {
   /** Real meters: [x from the front bumper, y up, z half width]. The left half mirrors z. */
@@ -41,7 +41,7 @@ const FLARE = 0.015
 
 /** The glass, drawn from the side and from above, laid on the skin. */
 function glassOf(g: CoupeGeometry, skin: XYZ[][]): BodyFor3D['glass'] {
-  const w = warp(g.params)
+  const w = warpOf(g)
   const above = ({ x, z }: TopPoint): XYZ => {
     const [, y] = onSkin(skin, 'top', z, x).p
     return [x, y, z]
@@ -56,7 +56,8 @@ function glassOf(g: CoupeGeometry, skin: XYZ[][]): BodyFor3D['glass'] {
     const side = [1, 2, 3, 4, 5, 6, 7].map((k): TopPoint => ({ x: a.x + ((b.x - a.x) * k) / 8, z: a.z + ((b.z - a.z) * k) / 8 }))
     return [...base, ...side, ...[...top].reverse()].map(above)
   }
-  const foot: Point = { x: w.x(PILLAR_FOOT[0]), y: w.y(PILLAR_FOOT[1]) }
+  const { pillarFoot } = drawingOf(g.car.archetype).window
+  const foot: Point = { x: w.x(pillarFoot[0]), y: w.y(pillarFoot[1]) }
   const pillar = [0, 1, 2, 3, 4].map((k): Point => ({ x: g.pillarTop.x + ((foot.x - g.pillarTop.x) * k) / 4, y: g.pillarTop.y + ((foot.y - g.pillarTop.y) * k) / 4 }))
   return { windshield: pane(g.top.windshield), sideWindow: g.window.map(beside), rearWindow: pane(g.top.rearWindow), pillar: pillar.map(beside) }
 }

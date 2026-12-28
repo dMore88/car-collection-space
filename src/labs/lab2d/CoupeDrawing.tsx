@@ -2,16 +2,17 @@ import { useId, type ReactNode } from 'react'
 import { UNIT_M, mToUnits, type Point } from '../../core'
 import { ROWS, type Row, type XYZ } from './body'
 import { BODY_KEYS, PLAN_KEYS, POINT_KEYS } from './car'
-import { LINE_PARTS, warp, type CoupeGeometry, type LinePart, type Mark, type Warp } from './coupe'
+import { LINE_PARTS, warpOf, type CoupeGeometry, type LinePart, type Mark, type Warp } from './coupe'
 import type { ControlKey } from './controls'
-import { FRONT, REAR, cornered, detailRadius, roundDetail, roundPath, tireTop, type EndArt } from './endViews'
+import { drawingOf } from './drawings'
+import { cornered, detailRadius, roundDetail, roundPath, tireTop } from './endViews'
 import { placeDetails } from './details'
 import { STEPS, drawnLines } from './fit'
 import { formatUnits } from './format'
 import { outlineY } from './model'
-import { coupePlan, halfWidthAt, tires, type TopPoint } from './plan'
+import { coupePlan, halfWidthAt, TIRE_REACH, tires, type TopPoint } from './plan'
 import { ANCHORS, anchorControls, isBend, isSizeAnchor, type AnchorKey, type SizeAnchor } from './points'
-import { PILLAR_FOOT, endPath, followAnchors, mapPath, pt, sidePath } from './views'
+import { endPath, followAnchors, mapPath, pt, sidePath } from './views'
 
 // Technical drawing of the coupe: side, top, front and rear at one scale, on a wheel
 // grid that never moves. The front axle is pinned to the grid, so the car grows
@@ -30,11 +31,11 @@ const END_X = 9.8 * U
 function endsAt({ wheelbase, rearOverhang, width }: CoupeGeometry['params']): Ends {
   const x = Math.min(VIEW.x + VIEW.w - width / 2 - 0.05 * U, Math.max(END_X, wheelbase + rearOverhang + width / 2 + 1.95 * U))
   return [
-    { x, ground: 0, art: FRONT },
-    { x, ground: REAR_GROUND, art: REAR },
+    { x, ground: 0, face: 'front' },
+    { x, ground: REAR_GROUND, face: 'rear' },
   ]
 }
-type Ends = readonly { x: number; ground: number; art: EndArt }[]
+type Ends = readonly { x: number; ground: number; face: 'front' | 'rear' }[]
 
 const INK = '#171717'
 const RED = '#dc2626'
@@ -43,20 +44,7 @@ const FONT = 0.135 * U
 
 const n = (v: number) => v.toFixed(4)
 
-// ── Details, in sheet centimeters (see coupe.ts) ─────────────────────────
-
-const SIDE = {
-  door: 'M 171,98 C 165.6,80 164.6,56 167,34 Q 168,25 176,25 L 269,25 Q 280,25 286,34 L 298,54 Q 301,60 299.6,67 C 297,80 291,91 283,99.8',
-  rest: [
-    'M 411.6,52 L 480,52',
-    'M 191,99 L 189,107 L 194,110.6 L 206,109 L 207,101.4 L 201,99.2 Z',
-  ],
-}
-
-const MIRROR_FOOT = 63.5 // where the mirror leaves the cabin
-const MIRROR = 'M 63.5,100.6 L 72,103 L 74,109.6 L 90,109.6 L 93.6,105 L 90,100.6 L 74,100 Z'
-const SHEET_CABIN_Y = 100
-const TIRE = { outer: 90, width: 26 }
+const TIRE_WIDTH = 26 / 70 // over its diameter
 
 // ── Views ────────────────────────────────────────────────────────────────
 
@@ -110,7 +98,8 @@ function Details({ g, faces, see }: { g: CoupeGeometry; faces: string[]; see: (p
 function SideView({ g, marks, ink, ghost, lines }: CarProps) {
   const { bold, fine, strokeOpacity } = weights(ghost)
   const clip = useId()
-  const w = warp(g.params)
+  const w = warpOf(g)
+  const { side, window: glass } = drawingOf(g.car.archetype)
   const h = g.hardpoints
   const { body, r, dx, first, last, at, arc } = sidePath(g)
   const color = (m: Mark) => (marks.has(m) ? RED : ink)
@@ -118,7 +107,7 @@ function SideView({ g, marks, ink, ghost, lines }: CarProps) {
   const { corners } = g.lines
   const window = roundPath(g.window.map((p) => [p.x, -p.y] as const), true, detailRadius(corners) / 100)
 
-  const [sill, pillar] = [w.x(PILLAR_FOOT[0]), w.y(PILLAR_FOOT[1])]
+  const [sill, pillar] = [w.x(glass.pillarFoot[0]), w.y(glass.pillarFoot[1])]
 
   return (
     <g fill="none" strokeLinejoin="round" strokeLinecap="round" strokeOpacity={strokeOpacity}>
@@ -133,12 +122,14 @@ function SideView({ g, marks, ink, ghost, lines }: CarProps) {
         <path d={body} />
       </clipPath>
       <g strokeWidth={fine} clipPath={`url(#${clip})`}>
-        <path d={mapPath(SIDE.door, w.x, w.y)} stroke={ink} />
+        {side.lines.map((d) => (
+          <path key={d} d={mapPath(d, w.x, w.y)} stroke={ink} />
+        ))}
         <g stroke={ink}>
-          <Details g={g} faces={['side', 'headlight', 'intake', 'taillight']} see={([x, y]) => [x, -y]} />
+          <Details g={g} faces={['side', ...side.around]} see={([x, y]) => [x, -y]} />
         </g>
         {!ghost && lines && <BodyLines g={g} rows={['roofEdge', 'shoulder', 'widest', 'tuck']} see={sideOf} red={marks.has('body')} />}
-        {SIDE.rest.map((d) => (
+        {side.shapes.map((d) => (
           <path key={d} d={mapPath(roundDetail(d, corners), w.x, w.y)} stroke={ink} />
         ))}
         <path d={`${window} M ${pt(g.pillarTop)} L ${pt({ x: sill, y: pillar })}`} stroke={color('cabin')} />
@@ -160,21 +151,22 @@ function SideView({ g, marks, ink, ghost, lines }: CarProps) {
   )
 }
 
-function EndView({ g, marks, ink, ghost, lines, art }: CarProps & { art: EndArt }) {
+function EndView({ g, marks, ink, ghost, lines, face }: CarProps & { face: 'front' | 'rear' }) {
+  const { sheet, ends, mirror: shape } = drawingOf(g.car.archetype)
+  const art = ends[face]
   const clip = useId()
   const { corners } = g.lines
   const { bold, fine, strokeOpacity } = weights(ghost)
-  const w: Warp = warp(g.params)
+  const w: Warp = warpOf(g)
   const d = (path: string) => mapPath(path, w.z, w.y)
   // Mirrors keep their size and move with the cabin.
-  const foot = w.z(MIRROR_FOOT, SHEET_CABIN_Y)
-  const mirror = mapPath(roundDetail(MIRROR, corners), (z) => foot + (z - MIRROR_FOOT) * 0.0092, w.y)
-  const outer = w.z(TIRE.outer, 0)
-  const inner = outer - (TIRE.width / 70) * g.params.wheelDiameter
+  const foot = w.z(shape.foot, shape.y)
+  const mirror = mapPath(roundDetail(shape.path, corners), (z) => foot + (z - shape.foot) * 0.0092, w.y)
+  const outer = (g.params.width / 2) * TIRE_REACH
+  const inner = outer - TIRE_WIDTH * g.params.wheelDiameter
   const gc = n(-g.params.rideHeight)
-  const top = n(-w.y(tireTop(corners)))
+  const top = n(-w.y(sheet.ride + tireTop(corners)))
   const body = endPath(g, art)
-  const face = art === FRONT ? 'front' : 'rear'
   const outline = marks.has('width') ? RED : ink
   const tire = `M ${n(inner)},${gc} L ${n(inner)},-0.03 Q ${n(inner)},-0.008 ${n(inner + 0.022)},-0.008 L ${n(outer - 0.022)},-0.008 Q ${n(outer)},-0.008 ${n(outer)},-0.03 L ${n(outer)},${top}`
   const half = (
@@ -211,18 +203,19 @@ const topLine = (pts: TopPoint[]) => `M ${pts.map((p) => `${n(p.x)},${n(-p.z)}`)
 function TopHalf({ g, marks, ink, ghost, lines }: CarProps) {
   const { bold, fine } = weights(ghost)
   const clip = useId()
-  const w = warp(g.params)
+  const w = warpOf(g)
+  const { mirror: shape } = drawingOf(g.car.archetype)
   const { body, cabin, roof, windshield, rearWindow } = g.top
   const { tailTop, cowl } = g.hardpoints
-  const { front, rear } = g.car.plan ?? coupePlan(g.params)
+  const { front, rear } = g.car.plan ?? coupePlan(g.params, undefined, drawingOf(g.car.archetype))
   const doors = marks.has('doors')
   const glass = doors || marks.has('cabin') || marks.has('cabinWidth') ? RED : ink
   const outline = topLine(body)
   const last = (pts: TopPoint[]) => pts[pts.length - 1]
   const edge = (a: TopPoint[], b: TopPoint[]) => topLine([last(a), last(b)])
   // Same mirror as in the front view: same reach, same place on the door.
-  const foot = w.z(MIRROR_FOOT, SHEET_CABIN_Y)
-  const mx = w.x(198)
+  const foot = w.z(shape.foot, shape.y)
+  const mx = w.x(shape.x)
   const mirror: [number, number][] = [[-0.025, -0.01], [-0.025, 0.07], [-0.065, 0.09], [-0.07, 0.25], [-0.01, 0.277], [0.07, 0.245], [0.07, 0.09], [0.025, 0.07], [0.025, -0.01]]
   const corner = last(windshield.base)
   const crease = `M ${n(corner.x)},${n(-corner.z)} C ${n(cowl.x * 0.72)},${n(-corner.z * 0.97)} ${n(cowl.x * 0.4)},${n(-front.z * 0.8)} ${n(cowl.x * 0.12)},${n(-front.z * 0.75)}`
@@ -272,9 +265,9 @@ function Views({ ends, ...car }: CarProps & { ends: Ends }) {
       <g transform={`translate(${-car.g.params.frontOverhang} ${TOP_Y})`}>
         <TopSides {...car} />
       </g>
-      {ends.map(({ x, ground, art }) => (
+      {ends.map(({ x, ground, face }) => (
         <g key={ground} transform={`translate(${x} ${ground})`}>
-          <EndView {...car} art={art} />
+          <EndView {...car} face={face} />
         </g>
       ))}
     </>
@@ -301,7 +294,7 @@ type BodyAnchor = Exclude<AnchorKey, SizeAnchor | LinePart>
 type Where = Record<BodyAnchor, XYZ>
 /** Every anchor on the body, meters. */
 function anchorSpots({ car, params }: CoupeGeometry): Where {
-  const plan = car.plan ?? coupePlan(params)
+  const plan = car.plan ?? coupePlan(params, undefined, drawingOf(car.archetype))
   return Object.fromEntries([
     ...POINT_KEYS.map((k) => [k, [car.points[k].x, car.points[k].y, 0]]),
     ...PLAN_KEYS.map((k) => [k, [plan[k].x, plan[k].y ?? 0, plan[k].z]]),
@@ -343,6 +336,7 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
   const half = p.width / 2
   const belt = p.rideHeight + p.bodyHeight
   const bends = bendSpots(g)
+  const edgeY = warpOf(g).y(drawingOf(g.car.archetype).sheet.widest)
   const spot = (k: AnchorKey, at: [number, number], rest: Partial<Spot> = {}): Spot => ({ anchor: k, label: ANCHORS[k].name, at, ...rest })
   const doorX = p.wheelbase * 0.46
   const cabinX = p.wheelbase * 0.57
@@ -388,15 +382,15 @@ function spotsOf(g: CoupeGeometry, ends: Ends): { name: string; box: [x: number,
         }),
       ],
     },
-    ...ends.map(({ x, ground, art }) => ({
-      name: art === FRONT ? 'Front view' : 'Rear view',
+    ...ends.map(({ x, ground, face }) => ({
+      name: face === 'front' ? 'Front view' : 'Rear view',
       box: [x - half - pad, ground - h.height - pad, p.width + 2 * pad, h.height + pad] as [number, number, number, number],
       spots: [
-        spot('width', [x + half, ground - warp(p).y(52)], { mirror: [x - half, ground - warp(p).y(52)], right: ['width', 1] }),
+        spot('width', [x + half, ground - edgeY], { mirror: [x - half, ground - edgeY], right: ['width', 1] }),
         spot('cabinWidth', [x + p.cabinWidth / 2, ground - belt], { mirror: [x - p.cabinWidth / 2, ground - belt], right: ['cabinWidth', 1] }),
         // Beside the center line: the chins sit right there.
         spot('rideHeight', [x + p.width * 0.2, ground - p.rideHeight], { mirror: [x - p.width * 0.2, ground - p.rideHeight], up: ['rideHeight', 1] }),
-        ...(art === FRONT ? FROM_FRONT : FROM_REAR).map((k) => {
+        ...(face === 'front' ? FROM_FRONT : FROM_REAR).map((k) => {
           const [, y, z] = where[k]
           return anchor(k, [x + z, ground - y], 'end', [x - z, ground - y])
         }),
@@ -584,7 +578,8 @@ function Hardpoints({ g }: { g: CoupeGeometry }) {
     ['windshield base', h.cowl, -0.02, -0.06, 'end'],
     ['roof start', h.roofStart, -0.03, -0.06, 'end'],
     ['roof end', h.roofEnd, 0.03, -0.06, 'start'],
-    ['trunk start', g.car.points.deckStart, 0, -0.06, 'middle'],
+    // A trunk of its own leaves room over it; on a coupe the roof ends there.
+    drawingOf(g.car.archetype).tailCut ? ['trunk start', g.car.points.deckStart, 0, -0.06, 'middle'] : ['trunk start', g.car.points.deckStart, 0.02, -0.06, 'start'],
     ['tail top', h.tailTop, 0.05, -0.04, 'start'],
     ['tail cut', g.car.points.tailCut, 0.09, 0.03, 'start'],
     ['rear bumper', h.rearBumper, 0.05, 0.02, 'start'],
@@ -616,6 +611,7 @@ export interface Layers {
   measures: boolean
 }
 
+const TYPE_NAME = { coupe: 'Coupe', muscle: 'Muscle car', suv: 'SUV' }
 const NO_MARKS: ReadonlySet<Mark> = new Set()
 
 interface DrawingProps {
@@ -638,7 +634,7 @@ export function CoupeDrawing({ g, base, marks, show, anchor, onPick, onNudge }: 
       viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`}
       className="block h-full w-full"
       role="group"
-      aria-label="Coupe technical drawing: side, top, front and rear views, with the default car in blue behind"
+      aria-label={`${TYPE_NAME[g.car.archetype]} technical drawing: side, top, front and rear views, with the default car in blue behind`}
     >
       {show.grid && <Grid />}
       <g stroke={INK} strokeWidth={0.01}>

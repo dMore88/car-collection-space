@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { ROWS, type XYZ } from './body'
+import { CUTS, ROWS, type XYZ } from './body'
 import { COUPE_RANGE, COUPE_UNITS, DEFAULT_LINES, LINE_MAX, buildCoupe, paramsFromUnits, settle, type CoupeGeometry } from './coupe'
 import { END_STEPS, fittedSkin } from './fit'
 import { DEFAULT_TOP } from './plan'
 import { bodyForLab3D } from './surface'
-import { FRONT, REAR } from './endViews'
+import { DRAWINGS, drawingOf, type DrawnType } from './drawings'
 import { curvesOf, endPath, flatten, pt, sidePath } from './views'
 
 type Flat = [number, number]
 const STEP = 0.01
+/** Comparing five cars takes seconds, more on a busy machine. */
+const COMPARE_MS = 20_000
 
 /** The farthest the skin reaches at every centimeter: along `axis`, measured on `out`. */
 function reach(skin: XYZ[][], axis: number, out: number, sign: 1 | -1): Map<number, number> {
@@ -73,7 +75,7 @@ function gaps(g: CoupeGeometry, skin = fittedSkin(g)) {
   const { side, top } = drawn(g)
   // The center line of the skin, all the way around.
   const center = [...skin.map((c) => c[0]), ...skin.map((c) => c[c.length - 1]).reverse()].map((p): Flat => [p[0], p[1]])
-  const [f, r] = [FRONT, REAR].map((art) => flatten(endPath(g, art)).map((p): Flat => [p.y, p.x]))
+  const [f, r] = Object.values(drawingOf(g.car.archetype).ends).map((art) => flatten(endPath(g, art)).map((p): Flat => [p.y, p.x]))
   // Seen from an end, a solid car shows the wider of the two drawings.
   const wide: Flat[] = []
   const widest = (line: Flat[], y: number) => Math.max(0, ...line.slice(1).map((q, i) => ((line[i][0] - y) * (q[0] - y) > 0 ? 0 : line[i][0] === q[0] ? Math.max(line[i][1], q[1]) : line[i][1] + ((q[1] - line[i][1]) * (y - line[i][0])) / (q[0] - line[i][0]))))
@@ -99,7 +101,7 @@ let seed = 7
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const pick = ({ min, max, step }: { min: number; max: number; step: number }) => min + Math.round((rnd() * (max - min)) / step) * step
 const steps = (keys: object) => Object.fromEntries(Object.keys(keys).map((k) => [k, Math.round(rnd() * LINE_MAX)]))
-const anyCar = () => buildCoupe(paramsFromUnits(settle(Object.fromEntries(Object.entries(COUPE_RANGE).map(([k, r]) => [k, pick(r)])) as typeof COUPE_UNITS)), steps(DEFAULT_LINES) as typeof DEFAULT_LINES, steps(DEFAULT_TOP) as typeof DEFAULT_TOP)
+const anyCar = (type: DrawnType = 'coupe') => buildCoupe(paramsFromUnits(settle(Object.fromEntries(Object.entries(COUPE_RANGE).map(([k, r]) => [k, pick(r)])) as typeof COUPE_UNITS)), steps(DEFAULT_LINES) as typeof DEFAULT_LINES, steps(DEFAULT_TOP) as typeof DEFAULT_TOP, {}, type)
 
 /** The biggest jump between two steps along, outside the lip itself: a crumple shows up here and not in any outline. */
 function crumple(g: CoupeGeometry) {
@@ -157,16 +159,16 @@ const offFace = (g: CoupeGeometry) => {
 }
 
 const base = buildCoupe(paramsFromUnits(COUPE_UNITS))
-const cars = Array.from({ length: 40 }, anyCar)
+const cars = Array.from({ length: 40 }, () => anyCar())
 const most = (g: CoupeGeometry) => Math.max(...Object.values(gaps(g)).map((v) => v.cm))
 
 describe('The skin the 3D Lab builds', () => {
   it('matches the drawing of the default car within 1 cm, in every view', () => {
     expect(most(base)).toBeLessThan(1)
   })
-  it.each([0, 1, 2, 3])('matches the drawing of unusual cars within 3 cm, group %i', (n) => {
-    for (const g of cars.slice(n * 10, n * 10 + 10)) expect(most(g)).toBeLessThan(3)
-  })
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('matches the drawing of unusual cars within 3 cm, group %i', (n) => {
+    for (const g of cars.slice(n * 5, n * 5 + 5)) expect(most(g)).toBeLessThan(3)
+  }, COMPARE_MS)
   it('never runs backward along the car, and has no broken numbers', () => {
     for (const g of [base, ...cars]) {
       expect(folds(g)).toBe(0)
@@ -228,5 +230,30 @@ describe('What goes with the skin', () => {
   })
   it('tells the side of the car each detail is on', () => {
     expect(Object.fromEntries(Object.entries(data.details).map(([k, d]) => [k, d.face]))).toEqual({ headlight: 'front', grille: 'front', intake: 'front', taillight: 'rear', plate: 'rear', diffuser: 'rear', exhaust: 'rear', handle: 'side' })
+  })
+})
+
+describe('The skin of the muscle car', () => {
+  const { units, top } = DRAWINGS.muscle
+  const muscle = buildCoupe(paramsFromUnits(units), DEFAULT_LINES, top, {}, 'muscle')
+  const others = Array.from({ length: 40 }, () => anyCar('muscle'))
+  it('matches its drawing within 1 cm, in every view', () => {
+    expect(most(muscle)).toBeLessThan(1)
+  })
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('matches the drawing of unusual cars within 3 cm, group %i', (n) => {
+    for (const g of others.slice(n * 5, n * 5 + 5)) expect(most(g)).toBeLessThan(3)
+  }, COMPARE_MS)
+  it('never runs backward along the car, and has no broken numbers', () => {
+    for (const g of [muscle, ...others]) {
+      expect(folds(g)).toBe(0)
+      expect(fittedSkin(g).flat(2).every(Number.isFinite)).toBe(true)
+    }
+  })
+  it('has no crumples and no folded faces', () => {
+    expect(crumple(muscle)).toBeLessThan(1)
+    // The lip at the end of the trunk is a true sharp edge: there the skin does turn back.
+    const lip = END_STEPS + CUTS.indexOf('tailTop') * 10
+    const skin = fittedSkin(muscle)
+    expect([turned(skin.slice(0, lip - 1)), turned(skin.slice(lip + 1))]).toEqual([0, 0])
   })
 })

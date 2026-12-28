@@ -60,7 +60,8 @@ function Rule({ rule, state, wasBroken }: { rule: CoupeCheck; state: 'waiting' |
 
 interface InspectionsProps {
   inspections: Record<Kind, Inspection>
-  onRun: (kind: Kind) => void
+  /** Left out while this car type has no rules yet: only the measures show. */
+  onRun?: (kind: Kind) => void
   sizes: [label: string, meters: number][]
 }
 
@@ -78,7 +79,7 @@ export function Inspections({ inspections, onRun, sizes }: InspectionsProps) {
       }}
     >
       <div className="flex gap-2.5">
-        {(['signature', 'wheel', 'measures'] as const).map((panel) => {
+        {(onRun ? (['signature', 'wheel', 'measures'] as const) : (['measures'] as const)).map((panel) => {
           const list = panel === 'measures' ? null : inspections[panel]
           const { broken, text } = list ? statusOf(list) : { broken: 0, text: '' }
           const red = broken > 0
@@ -143,7 +144,7 @@ export function Inspections({ inspections, onRun, sizes }: InspectionsProps) {
                   <Rule key={rule.label} rule={rule} state={i < current.painted ? 'done' : current.status === 'running' && i === current.painted ? 'checking' : 'waiting'} wasBroken={current.before.includes(rule.label)} />
                 ))}
               </ul>
-              <button type="button" aria-disabled={busy} onClick={() => !busy && onRun(open as Kind)} className="mt-3 w-full rounded bg-neutral-900 px-2 py-1.5 font-medium text-white hover:bg-neutral-700 aria-disabled:opacity-40">
+              <button type="button" aria-disabled={busy} onClick={() => !busy && onRun?.(open as Kind)} className="mt-3 w-full rounded bg-neutral-900 px-2 py-1.5 font-medium text-white hover:bg-neutral-700 aria-disabled:opacity-40">
                 Run inspection
               </button>
             </>

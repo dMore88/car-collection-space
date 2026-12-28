@@ -9,7 +9,7 @@ import type { Point } from '../../core'
 import { ROWS, skinOf, type XYZ } from './body'
 import type { CoupeGeometry } from './coupe'
 import { tips } from './details'
-import { FRONT, REAR } from './endViews'
+import { drawingOf } from './drawings'
 import type { TopPoint } from './plan'
 import { curvesOf, endPath, flatten, pt, sidePath } from './views'
 
@@ -105,7 +105,8 @@ const LEVELS = 200
 
 /** How wide the front and rear drawings are at each height. A solid car has one outline from both ends, so the wider one counts. */
 function endWidth(g: CoupeGeometry, low: number, high: number) {
-  const views = [FRONT, REAR].map((art) => flatten(endPath(g, art)).map((p): Pair => [p.x, p.y]))
+  const { front, rear } = drawingOf(g.car.archetype).ends
+  const views = [front, rear].map((art) => flatten(endPath(g, art)).map((p): Pair => [p.x, p.y]))
   return table(low, high, LEVELS, (y) => Math.max(...views.map((v) => crossing(v, 1, y) ?? 0)))
 }
 
@@ -234,7 +235,8 @@ function fit(g: CoupeGeometry): Fitted {
   const length = g.hardpoints.length
   const [low, high] = [g.params.rideHeight, Math.max(...over.map((p) => p[1]))]
   // Past the hood front and the tail top the outline turns down, and the length limit below takes over.
-  const { hoodFront, tailTop } = g.car.points
+  const { hoodFront, deckStart, tailTop } = g.car.points
+  const ownTrunk = !drawingOf(g.car.archetype).tailCut
   const roof = (x: number) => (x > hoodFront.x && x < tailTop.x - 0.03 ? ceiling(x) : high)
   const ceiling = table(0, length, 400, (x) => crossing(over, 0, x) ?? high)
   const floor = table(0, length, 400, (x) => crossing(under, 0, x) ?? low)
@@ -247,12 +249,22 @@ function fit(g: CoupeGeometry): Fitted {
   // Seen from the side, no point passes the nose or the tail at its height.
   const start = table(low, high, 400, (y) => Math.min(middle, ...[over, under].map((l) => crossing(l, 1, y, Math.min) ?? middle)))
   const stop = table(low, high, 400, (y) => Math.max(middle, ...[over, under].map((l) => crossing(l, 1, y, Math.max) ?? middle)))
-  body = body.map((cut) => cut.map(([x, y, z], j): XYZ => (j === 0 || j === FLOOR ? [x, y, z] : [clamp(x, start(y), stop(y)), y, z])))
+  body = body.map((cut) =>
+    cut.map(([x, y, z], j): XYZ => {
+      if (j === 0 || j === FLOOR) return [x, y, z]
+      // A trunk can kick up at its end. Close to that lip and over it, the outline at this height is far
+      // ahead, on the roof: the point goes down to the line instead of forward to it.
+      if (ownTrunk && x > deckStart.x && y > tailTop.y - 0.04) return [Math.min(x, tailTop.x), Math.min(y, ceiling(x)), z]
+      return [clamp(x, start(y), stop(y)), y, z]
+    }),
+  )
   keepOrder(body, middle)
   const lines = body.map((cut) => cut.map((q): XYZ => [...q]))
   const faces = [true, false].map((front) => faceOf(body[front ? 0 : body.length - 1], middle, over, under, edge, front))
   meetFace(body, faces[0], true)
   meetFace(body, faces[1], false)
+  // The tail curves away from its middle, so a raised lip moves forward there: it stays under the side outline.
+  if (ownTrunk) for (const cut of body) for (const p of cut.slice(1, WIDEST)) p[1] = Math.min(p[1], roof(p[0]))
   keepOrder(body, middle)
   const front = closeEnd(body[0], nose[1], faces[0]).reverse()
   const back = closeEnd(body[body.length - 1], tail[1], faces[1])

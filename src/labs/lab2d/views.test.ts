@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { COUPE_UNITS, DEFAULT_LINES, LINE_MAX, buildCoupe, paramsFromUnits, type Lines, type Mark } from './coupe'
 import { CoupeDrawing } from './CoupeDrawing'
-import { FRONT, REAR } from './endViews'
+import { FRONT, REAR } from './drawings/coupe'
 import { coupeViews, endPath, sidePath } from './views'
 
 const CASES: [string, Partial<typeof COUPE_UNITS>, Partial<Lines>][] = [
