@@ -12,14 +12,14 @@ Nothing else starts before step 6 passes.
 1. [ ] **Coupe map (2D):** points, lines, panels, roundness and places for parts, in pixels
 2. [ ] **User approves** the four corrected views
 3. [ ] **Base coupe (3D):** built on that map
-4. [ ] **User approves** the clay look. Two rounds at most; after that, change the method
+4. [ ] **User approves** the model in flat colors, like a regular car (not one color per panel). Two rounds at most; after that, change the method
 5. [ ] **Proof:** six edits of the same coupe: longer · lower · wider · narrower · shorter with bigger wheels · several controls at their limits
 6. [ ] **User decides:** all six look good → go on. If not → stop and rethink
 
 ## Then
 - [ ] 2D Workshop: controls, checks, Render in 3D
 - [ ] 3D Workshop: paint, decals, looks, photos
-- [ ] Gallery: saved cars, save and edit paths
+- [ ] Garage: saved cars, save and edit paths
 - [ ] Join the three sections in one flow
 - [ ] Muscle, then SUV: map → approval → model → approval
 - [ ] Base visual style: research, then pick
@@ -49,8 +49,9 @@ Nothing else starts before step 6 passes.
 - 2026-12-24: The 3D coupe waits for the 2D Workshop. Replaces "coupe goes to 3D before Muscle and SUV"
 - 2026-12-28: General plan defined on the whiteboard; README describes it. Replaces the 2026-12-24 plan where they differ
 - 2026-12-28: Pixels, one 800 × 600 × 400 box, one wheel = 100 px. Replaces meters, 1:64 and the 8 × 5 cm box
-- 2026-12-28: 2D edits the shape, 3D edits the visual details. "Garage" is now "Gallery"
+- 2026-12-28: 2D edits the shape, 3D edits the visual details.
 - 2026-12-28: 3D starts from an approved, preloaded model and moves its points. Replaces "Three.js builds the car from the 2D points"
 - 2026-12-28: Explicit Save, no autosave. v1 saves in the browser
 - 2026-12-28: Parts, including rim choice, move to v2. v1 leaves room for them
 - 2026-12-28: Looks: wireframe, clay, realistic, base. Replaces the four render styles (glass is out)
+- 2026-12-28: Base models are approved in flat colors, like a regular car. Not in clay, not one color per panel

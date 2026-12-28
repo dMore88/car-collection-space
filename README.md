@@ -2,7 +2,7 @@
 
 **Design your own scale-model cars in 3D, then collect them.**
 
-A desktop web app where car fans start from a preloaded car, change its shape in 2D, see it in 3D, paint it, photograph it and keep it in a personal gallery. Built for fun and experimentation, and as a portfolio piece.
+A desktop web app where car fans start from a preloaded car, change its shape in 2D, see it in 3D, paint it, photograph it and keep it in a personal garage. Built for fun and experimentation, and as a portfolio piece.
 
 ## Why
 Inspired by scale-model car collecting and car-drawing techniques. No real cars or brands: every car is an original, built from an archetype that keeps its own signature line.
@@ -13,7 +13,7 @@ Car fans and collectors. Desktop first.
 ## The plan
 ```mermaid
 flowchart LR
-  G["<b>Gallery</b><br/>Your saved cars"] -- New car --> D["<b>2D Workshop</b><br/>Edits the shape"]
+  G["<b>Garage</b><br/>Your saved cars"] -- New car --> D["<b>2D Workshop</b><br/>Edits the shape"]
   D -- Render in 3D --> T["<b>3D Workshop</b><br/>Edits the visual details"]
   T -- Save --> G
   G -- Open a car --> T
@@ -22,16 +22,16 @@ flowchart LR
 
 | Path | Steps |
 |---|---|
-| New car | Gallery → 2D → Render in 3D → 3D → Save → Gallery |
-| Edit the shape | Gallery → 3D → 2D → Render in 3D → 3D → Save → Gallery |
-| Edit the visual details | Gallery → 3D → Save → Gallery |
+| New car | Garage → 2D → Render in 3D → 3D → Save → Garage |
+| Edit the shape | Garage → 3D → 2D → Render in 3D → 3D → Save → Garage |
+| Edit the visual details | Garage → 3D → Save → Garage |
 
 - **Nothing saves by itself.** Leaving with unsaved changes asks: Save, Don't save or Cancel.
 - **Save replaces the car.** "Save a copy" keeps the old one too.
 - Going to 2D and back keeps unsaved paint. "Don't save" undoes both the shape and the details.
 
 ### What each section does
-- **Gallery:** shows your cars and photos, starts a new car, opens a saved one.
+- **Garage:** shows your cars and photos, starts a new car, opens a saved one.
 - **2D Workshop:** changes the archetype with controls, in four views, within limits. It owns wheel size and everything that changes the outline. No paint.
 - **Render in 3D:** a button in 2D. It runs the checks, sends the car's data and shows a loading state. If the shape goes too far, it offers "Back to default" or "Close". If it fails, you keep the last good model.
 - **3D Workshop:** turns the car around, changes paint and decals, takes photos, saves. It never draws a new shape.
@@ -76,7 +76,7 @@ An archetype is a preloaded car: a 2D blueprint + an approved 3D model + limits.
 4. **Fit** glass, lights and wheels.
 5. **Check** against the four views, with a clear pass or fail.
 
-The check proves the lines, not the look, so the user also approves each base model by eye, in clay.
+The check proves the lines, not the look, so the user also approves each base model by eye, in **flat colors like a regular car**: one body color, dark windows, black tires, grey rims, lights in their own color. No shine, and not one color per panel.
 
 ## A saved car
 | Half | Who changes it | What it holds |
@@ -93,7 +93,7 @@ It also has a list of added parts, empty in v1.
 | Shape | Proportions, roof, hood, wheel size, bumper points. Doors, arches, lights and grille stay as in the blueprint |
 | Visual details | Paint and decals |
 | Looks | Wireframe (grey with lines) · Clay · Realistic · Base (not defined yet) |
-| Photos | Taken in the 3D Workshop, shown in the Gallery |
+| Photos | Taken in the 3D Workshop, shown in the Garage |
 | Saving | In the browser, no login |
 
 **Later:** parts (v2), accounts with a login and database service, poster mode (3D photo + 2D blueprint), more archetypes, mobile.
