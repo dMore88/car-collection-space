@@ -4,10 +4,10 @@ import { folded, mapChecks } from './checks'
 import { COUPE_MAP } from './coupe'
 import { carFile, readCar, writeCar } from './file'
 import { minus, trace, type CarMap } from './map'
-import { DEFAULT_SETTINGS, boundsOf, buildCar, valueOf, withValue, type Settings } from './shape'
+import { DEFAULT_SETTINGS, RIG_SETTINGS, boundsOf, buildCar, valueOf, withValue, type Settings } from './shape'
 
 const ids = Object.keys(SLIDERS)
-const change = (moves: Record<string, number>, from = DEFAULT_SETTINGS) => Object.entries(moves).reduce((s, [id, v]) => withValue(s, id, v), from)
+const change = (moves: Record<string, number>, from = RIG_SETTINGS) => Object.entries(moves).reduce((s, [id, v]) => withValue(s, id, v), from)
 const broken = (s: Settings) => mapChecks(buildCar(s), s.sizes).filter((c) => !c.pass).map((c) => c.label)
 const finite = (car: CarMap) => Object.values(car.points).flat().every(Number.isFinite)
 /** How far each point went, px. */
@@ -23,18 +23,18 @@ describe('controls', () => {
 })
 
 describe('shape', () => {
-  const base = buildCar(DEFAULT_SETTINGS)
+  const base = buildCar(RIG_SETTINGS)
 
-  it('starts as the default coupe, with no broken rule', () => {
+  it('starts as the map was drawn, with no broken rule', () => {
     expect(Math.max(...Object.values(moved(base, COUPE_MAP)))).toBeLessThan(0.3)
     for (const [k, v] of Object.entries(COUPE_MAP.lines.center.corners ?? {})) expect(base.lines.center.corners?.[k], k).toBeCloseTo(v)
-    expect(broken(DEFAULT_SETTINGS)).toEqual([])
+    expect(broken(RIG_SETTINGS)).toEqual([])
   })
 
   it('every slider changes the car, both ways', () => {
     for (const id of ids) {
-      const { min, max } = boundsOf(DEFAULT_SETTINGS, id)
-      const start = valueOf(DEFAULT_SETTINGS, id)
+      const { min, max } = boundsOf(RIG_SETTINGS, id)
+      const start = valueOf(RIG_SETTINGS, id)
       for (const v of [min, max].filter((x) => x !== start)) {
         const car = buildCar(change({ [id]: v }))
         expect(finite(car), id).toBe(true)
@@ -45,7 +45,7 @@ describe('shape', () => {
 
   it('no control but the sizes can fold a panel on its own', () => {
     const folds = ids.filter((id) => !isSize(id)).flatMap((id) => {
-      const { min, max } = boundsOf(DEFAULT_SETTINGS, id)
+      const { min, max } = boundsOf(RIG_SETTINGS, id)
       return [min, max].filter((v) => folded(buildCar(change({ [id]: v }))).length).map((v) => `${id} ${v}`)
     })
     expect(folds).toEqual([])
@@ -84,7 +84,7 @@ describe('shape', () => {
   })
 
   it('what the default shows on the center stays on the center', () => {
-    for (const id of ids) for (const [k, p] of Object.entries(buildCar(change({ [id]: boundsOf(DEFAULT_SETTINGS, id).max })).points)) if (COUPE_MAP.points[k][2] === 0) expect(p[2], `${id} ${k}`).toBe(0)
+    for (const id of ids) for (const [k, p] of Object.entries(buildCar(change({ [id]: boundsOf(RIG_SETTINGS, id).max })).points)) if (COUPE_MAP.points[k][2] === 0) expect(p[2], `${id} ${k}`).toBe(0)
   })
 
   it('the rules catch every fold a mix of controls makes', () => {
@@ -92,7 +92,7 @@ describe('shape', () => {
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     let clean = 0
     for (let n = 0; n < 80; n++) {
-      let s = DEFAULT_SETTINGS
+      let s = RIG_SETTINGS
       for (const id of ids.filter(() => random() < 0.25)) {
         const { min, max } = boundsOf(s, id)
         const from = valueOf(s, id)
@@ -105,6 +105,25 @@ describe('shape', () => {
       else expect(broken(s)).toContain('Panels stay smooth')
     }
     expect(clean).toBeGreaterThan(60)
+  })
+})
+
+describe('the default coupe', () => {
+  const car = buildCar(DEFAULT_SETTINGS)
+
+  it('is the car made in the workshop', () => {
+    // From its car file: the roof, the rear window, the tail and the wheels.
+    const made = { roofTop: [374.65, 195, 0], roofEnd: [429.89, 191.69, 0], rearWindowEnd: [554.8, 158.21, 0], rearWindowTop: [439.59, 185.91, 66.79], rearWindowFoot: [527.26, 162.9, 85.11], windowTip: [474.24, 169.07, 73.55], windowRearLow: [458.76, 174.84, 69.45], tailTop: [629, 149.45, 0], tailCut: [627.2, 134.8, 0], shoulderRear: [500, 133.2, 123.58], edgeMiddle: [288.95, 87, 123.5] } as const
+    for (const [k, p] of Object.entries(made)) p.forEach((v, i) => expect(car.points[k][i], k).toBeCloseTo(v, 1))
+    expect([car.wheels.front.x, car.wheels.rear.x, car.wheels.front.radius].map(Math.round)).toEqual([120, 500, 55])
+  })
+  it('breaks no rule', () => expect(broken(DEFAULT_SETTINGS)).toEqual([]))
+  it('no control but the sizes can fold a panel on its own', () => {
+    const folds = ids.filter((id) => !isSize(id)).flatMap((id) => {
+      const { min, max } = boundsOf(DEFAULT_SETTINGS, id)
+      return [min, max].filter((v) => folded(buildCar(change({ [id]: v }, DEFAULT_SETTINGS))).length).map((v) => `${id} ${v}`)
+    })
+    expect(folds).toEqual([])
   })
 })
 

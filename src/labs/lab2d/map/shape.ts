@@ -13,7 +13,18 @@ export interface Settings {
   sizes: Sizes
   moves: Readonly<Record<string, number>>
 }
-export const DEFAULT_SETTINGS: Settings = { sizes: COUPE_UNITS, moves: {} }
+/** The map as it was drawn, before any slider. The sliders count from here. */
+export const RIG_SETTINGS: Settings = { sizes: COUPE_UNITS, moves: {} }
+/** The default coupe: made in the workshop, from its car file. */
+export const DEFAULT_SETTINGS: Settings = {
+  sizes: { wheelbase: 3.8, frontOverhang: 1.2, rearOverhang: 1.4, rideHeight: 0.25, bodyHeight: 1.2, cabinHeight: 0.5, width: 2.7, cabinWidth: 2.1, wheelDiameter: 1.1 },
+  moves: {
+    'roofTop.along': 20, 'roof.bend': 8, 'windshieldFoot.out': 6, 'windowTip.along': 24,
+    'rearWindowEnd.along': -46, 'rearWindowEnd.up': -4, 'rearWindowTop.out': 6, 'rearWindowTop.along': -9,
+    'shoulderRear.out': 3, 'shoulderRear.up': 3, 'edgeMiddle.out': 7,
+    'tailTop.out': 10, 'tailTop.up': -2, 'tailCut.out': 7,
+  },
+}
 
 export const valueOf = ({ sizes, moves }: Settings, id: string) => (isSize(id) ? sizes[id] : (moves[id] ?? SLIDERS[id].start))
 export function withValue({ sizes, moves }: Settings, id: string, v: number): Settings {

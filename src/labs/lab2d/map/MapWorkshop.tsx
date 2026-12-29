@@ -9,7 +9,7 @@ import { AnchorRow, Group, Stepper, heading } from '../panel'
 import { bandOf } from '../steps'
 import { useInspections } from '../useInspections'
 import { mapChecks } from './checks'
-import { CONTROLS, WHOLE, PARTS, SLIDERS, isSize, partOf, type Control, type PartId, type Slider } from './controls'
+import { CONTROLS, WHOLE, PARTS, isSize, partOf, type Control, type PartId, type Slider } from './controls'
 import { CopyCar } from './CopyCar'
 import { writeCar } from './file'
 import { MapDrawing, type Layers } from './MapDrawing'
@@ -94,7 +94,7 @@ export function MapWorkshop() {
       const clamp = (v: number) => Math.min(max, Math.max(min, v))
       return withValue(s, id, round2(clamp(clamp(valueOf(s, id)) + way * step)))
     })
-  const startOf = (id: string) => (isSize(id) ? DEFAULT_SETTINGS.sizes[id] : SLIDERS[id].start)
+  const startOf = (id: string) => valueOf(DEFAULT_SETTINGS, id)
   const reset = (sliders: Slider[]) => setSettings((s) => sliders.reduce((to, { id }) => withValue(to, id, isSize(id) ? Math.min(startOf(id), boundsOf(to, id).max) : startOf(id)), s))
   const resetButton = (label: string, sliders: Slider[]) => (
     <button type="button" disabled={sliders.every(({ id }) => valueOf(settings, id) === startOf(id))} onClick={() => reset(sliders)} className="w-full rounded border border-neutral-300 px-2 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40">
