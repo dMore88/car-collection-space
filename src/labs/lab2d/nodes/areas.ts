@@ -1,8 +1,8 @@
-// The three areas inside the car: motor, cockpit and trunk. They grow from two fixed walls, and they set how far a node can go.
+// The three areas inside the car: motor, cockpit and trunk. The wheels hold them, and they set how far a node can go.
 import { BOX, WHEEL, clamp, normal, outlineOf, tidy, type Shape, type XY } from './model'
 
-/** The fixed lines where the areas start: the motor grows to the front, the cockpit and the trunk to the back. */
-export const WALL = { front: 281, rear: 639 } as const
+/** The lines where the areas start. The cockpit goes from the windshield base to the middle of the rear wheel, and the trunk starts there. */
+export const WALL = { front: 281, rear: WHEEL.rear } as const
 /** The space the car line keeps from a smallest area, and from a wheel arch. */
 export const GAP = { area: 2, arch: 10 } as const
 
@@ -11,9 +11,10 @@ export type Stop = AreaId | 'wheel' | 'box'
 export const AREA_NAMES: Record<Stop, string> = { motor: 'Motor', cockpit: 'Cockpit', trunk: 'Trunk', wheel: 'Wheel arch', box: 'Box' }
 /** The smallest areas, as [x, height from the bottom of the car]: the top corners, from front to back. `foot` is where the two sides stand. */
 const SMALLEST: Record<AreaId, { top: XY[]; foot: XY }> = {
-  motor: { top: [[131, 75], [281, 103]], foot: [131, 281] },
+  // The middle of the motor sits on the middle of the front wheel. It is a little higher than the wheel arch, so it stops the hood first.
+  motor: { top: [[WHEEL.front - 70, 85], [WHEEL.front, 110], [WHEEL.front + 70, 113]], foot: [WHEEL.front - 70, WHEEL.front + 70] },
   cockpit: { top: [[281, 103], [352, 153], [405, 160], [425, 65]], foot: [281, 425] },
-  trunk: { top: [[639, 113], [715, 109]], foot: [639, 705] },
+  trunk: { top: [[WHEEL.rear, 115], [WHEEL.rear + 119, 111]], foot: [WHEEL.rear, WHEEL.rear + 109] },
 }
 const IDS = Object.keys(SMALLEST) as AreaId[]
 export interface Area { id: AreaId; top: XY[]; foot: [XY, XY] }
@@ -109,14 +110,16 @@ function inset(top: readonly XY[]): XY[] {
 export function areasNow(s: Shape): Area[] {
   const { line } = outlineOf(s), g = (k: string) => s[k]
   const high = (x: number) => { let y = 0; for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]]; if ((a[0] - x) * (b[0] - x) <= 0) y = Math.max(y, a[0] === b[0] ? Math.max(a[1], b[1]) : a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0])) } return y }
-  const nose = Math.min(131, Math.max(g('hoodFront.x') + 36, g('frontBumper.x') + 10, g('frontChin.x') + 10)), end = Math.max(715, Math.min(g('tailTop.x'), g('tailCut.x') + 6) - 8), last = WALL.rear - 2
+  const least = smallest(s), nose = Math.min(WHEEL.front - 70, Math.max(g('hoodFront.x') + 36, g('frontBumper.x') + 10, g('frontChin.x') + 10)), end = Math.max(WHEEL.rear + 119, Math.min(g('tailTop.x'), g('tailCut.x') + 6) - 8), last = WALL.rear - 2
   const at = (x: number): XY => [x, high(x)], cabin = (k: string) => at(clamp(g(`${k}.x`), WALL.front, last)), cowl: XY = [WALL.front, g('cowl.y')]
   const glass = clamp(g('glassEnd.x'), WALL.front, last), want: Record<AreaId, { top: XY[]; foot: [number, number] }> = {
-    motor: { top: [at(nose), cowl], foot: [nose, WALL.front] },
+    motor: { top: [at(nose), at(WHEEL.front), at(WHEEL.front + 70), cowl], foot: [nose, WALL.front] },
     cockpit: { top: [cowl, cabin('roofStart'), cabin('roofEnd'), glass < last ? [glass, g('glassEnd.y')] : at(last)], foot: [WALL.front, glass] },
-    trunk: { top: [at(WALL.rear), at(end)], foot: [WALL.rear, Math.max(705, Math.min(end - 12, g('rearChin.x') - 8))] },
+    trunk: { top: [at(WALL.rear), at(end)], foot: [WALL.rear, Math.max(WHEEL.rear + 109, Math.min(end - 12, g('rearChin.x') - 8))] },
   }
-  return smallest(s).map(({ id, top: low }) => {
+  return least.map(({ id, top: small }) => {
+    // The motor also reaches back to the windshield base, where the smallest cockpit starts.
+    const low = id === 'motor' ? [...small, least[1].top[0]] : small
     const { foot } = want[id], top = inset(want[id].top), t = top.map(() => 0), corner = (i: number): XY => [top[i][0] + (low[i][0] - top[i][0]) * t[i], top[i][1] + (low[i][1] - top[i][1]) * t[i]]
     const tight = (l: XY[]) => l.some((q) => near(line, q, GAP.area))
     // Each corner starts on the car line and comes in, toward the smallest area, until its sides are clear.
