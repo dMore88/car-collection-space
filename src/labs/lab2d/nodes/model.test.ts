@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { areasNow, reach, smallest, space, stoppedBy, stopsOf } from './areas'
+import { BIGGEST, areasNow, reach, smallest, space, stoppedBy, stopsOf } from './areas'
 import { BOXY, COUPE, HANDLES, WHEEL, WINDOW_FIELDS, draw, join, tidy, type Shape, type XY } from './model'
 const turns = (l: XY[]) => { const q = l.filter((a, i) => !i || Math.hypot(a[0] - l[i - 1][0], a[1] - l[i - 1][1]) > 0.02); let [m, n] = [0, 0]; for (let i = 1; i < q.length - 1; i++) { const u = [q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]], v = [q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]]; const t = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; if (t > 0) m += t; else n -= t } return [m, n] }
 const fields = [...HANDLES.flatMap((h) => h.fields), ...WINDOW_FIELDS]
@@ -44,4 +44,17 @@ it('the wheels hold the motor and the trunk', () => {
   const [motor, , trunk] = smallest(COUPE)
   expect((motor.foot[0][0] + motor.foot[1][0]) / 2).toBeCloseTo(WHEEL.front); expect(trunk.foot[0][0]).toBe(WHEEL.rear)
   for (const s of [BOXY, COUPE]) { const [now, , back] = areasNow(s); expect(now.foot[0][0]).toBeLessThanOrEqual(motor.foot[0][0]); expect(back.foot[0][0]).toBe(WHEEL.rear) }
+})
+const LIMIT: [string, number, number][] = [['roofStart', 0, 400], ['roofEnd', 700, 400], ['glassEnd', 780, 400], ['roofEnd', 700, 400], ['cowl', 281, 400], ['hoodFront', 0, 400], ['frontBumper', 0, 200], ['frontChin', 0, 0], ['tailTop', 800, 400], ['tailCut', 800, 400], ['rearBumper', 800, 200], ['rearChin', 800, 0]]
+it.each(starts)('with every node at its limit, the areas stop at their biggest size and no curve blocks a node: %s', (_, start) => {
+  let s = start
+  for (const [id, x, y] of LIMIT) s = reach(s, { ...s, ...HANDLES.find((h) => h.id === id)!.move(s, 'side', [x, y]) }, id === 'cowl' ? undefined : { x: `${id}.x`, y: `${id}.y` })
+  expect([s['roofStart.y'], s['roofEnd.y'], s['frontBumper.x'], s['tailTop.x']]).toEqual([400, 400, 0, 800]); expect(stopsOf(s)).toEqual([])
+  for (const a of areasNow(s)) {
+    for (const [, y] of a.top) expect(y - Math.min(a.foot[0][1], a.foot[1][1]), a.id).toBeLessThan(BIGGEST[a.id].high + 3)
+    if (a.id === 'motor') expect(a.top[0][0]).toBeGreaterThanOrEqual(BIGGEST.motor.long); else expect(a.top[a.top.length - 1][0]).toBeLessThanOrEqual(BIGGEST[a.id].long)
+  }
+})
+it.each(starts)('the rear window start goes up to the top of the box from any roof: %s', (_, start) => {
+  for (const y of [230, 300, 400]) for (const bow of [0, 20, 40]) { const a = reach(reach(start, { ...start, 'roof.bow': bow }), { ...start, 'roof.bow': bow, 'roofStart.y': y }), b = reach(a, { ...a, 'roofEnd.y': 400 }); expect(b['roofEnd.y'], `${y} ${bow}`).toBe(400) }
 })

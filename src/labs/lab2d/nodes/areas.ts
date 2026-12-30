@@ -1,5 +1,5 @@
 // The three areas inside the car: motor, cockpit and trunk. The wheels hold them, and they set how far a node can go.
-import { BOX, WHEEL, clamp, normal, outlineOf, tidy, type Shape, type XY } from './model'
+import { BOX, WHEEL, bowOf, clamp, normal, outlineOf, tidy, type Shape, type XY } from './model'
 
 /** The lines where the areas start. The cockpit goes from the windshield base to the middle of the rear wheel, and the trunk starts there. */
 export const WALL = { front: 281, rear: WHEEL.rear } as const
@@ -16,6 +16,8 @@ const SMALLEST: Record<AreaId, { top: XY[]; foot: XY }> = {
   cockpit: { top: [[281, 103], [352, 153], [405, 160], [425, 65]], foot: [281, 425] },
   trunk: { top: [[WHEEL.rear, 115], [WHEEL.rear + 119, 111]], foot: [WHEEL.rear, WHEEL.rear + 109] },
 }
+/** The biggest areas. They only stop the drawing of an area: the nodes can go on. `long` is the first or the last x. */
+export const BIGGEST: Record<AreaId, { long: number; high: number }> = { motor: { long: WALL.front - 220, high: 150 }, cockpit: { long: WALL.rear, high: 250 }, trunk: { long: WHEEL.rear + 180, high: 150 } }
 const IDS = Object.keys(SMALLEST) as AreaId[]
 export interface Area { id: AreaId; top: XY[]; foot: [XY, XY] }
 
@@ -51,7 +53,7 @@ const rim = (a: Area) => along([[a.foot[0][0], a.foot[0][1] + 4], ...a.top, [a.f
 export function stopsOf(s: Shape): Stop[] {
   const { line } = outlineOf(s), out: Stop[] = smallest(s).filter((a) => rim(a).some((q) => near(line, q, GAP.area))).map((a) => a.id)
   if ([WHEEL.front, WHEEL.rear].some((x) => away(line, [x, WHEEL.r]) < WHEEL.arch + GAP.arch)) out.push('wheel')
-  if (line.some(([x, y]) => x < 0 || x > BOX.long || y > BOX.high)) out.push('box')
+  if (line.some(([x, y]) => x < -0.05 || x > BOX.long + 0.05 || y > BOX.high + 0.05)) out.push('box')
   return out
 }
 const free = (s: Shape) => !stopsOf(s).length
@@ -70,6 +72,12 @@ function until(from: Shape, to: Shape): Shape {
 }
 /** The closest car to the one you ask for. `slide`: a node that is held keeps following the hand along the limit. */
 export function reach(from: Shape, to: Shape, slide?: { x: string; y: string }): Shape {
+  const s = { ...nearest(from, to, slide) }
+  // A curve you set yourself is never more than the box lets you see.
+  for (const k of Object.keys(to)) if (k.endsWith('.bow') && to[k] !== (from[k] ?? 0)) s[k] = Math.round(bowOf(s, k.slice(0, -4)) * 10) / 10
+  return s
+}
+function nearest(from: Shape, to: Shape, slide?: { x: string; y: string }): Shape {
   let s = until(from, to)
   if (!slide || free(tidy(to))) return s
   const { x, y } = slide, off = (q: Shape) => Math.hypot(q[x] - to[x], q[y] - to[y])
@@ -106,11 +114,11 @@ function inset(top: readonly XY[]): XY[] {
   })
 }
 
-/** The areas as they are now: as big as this car line lets them be, with straight sides. */
+/** The areas as they are now: as big as this car line lets them be, until their biggest size, with straight sides. */
 export function areasNow(s: Shape): Area[] {
   const { line } = outlineOf(s), g = (k: string) => s[k]
   const high = (x: number) => { let y = 0; for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]]; if ((a[0] - x) * (b[0] - x) <= 0) y = Math.max(y, a[0] === b[0] ? Math.max(a[1], b[1]) : a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0])) } return y }
-  const least = smallest(s), nose = Math.min(WHEEL.front - 70, Math.max(g('hoodFront.x') + 36, g('frontBumper.x') + 10, g('frontChin.x') + 10)), end = Math.max(WHEEL.rear + 119, Math.min(g('tailTop.x'), g('tailCut.x') + 6) - 8), last = WALL.rear - 2
+  const least = smallest(s), nose = Math.min(WHEEL.front - 70, Math.max(BIGGEST.motor.long, g('hoodFront.x') + 36, g('frontBumper.x') + 10, g('frontChin.x') + 10)), end = Math.max(WHEEL.rear + 119, Math.min(g('tailTop.x') - 8, g('tailCut.x') - 2, BIGGEST.trunk.long)), last = WALL.rear - 2
   const at = (x: number): XY => [x, high(x)], cabin = (k: string) => at(clamp(g(`${k}.x`), WALL.front, last)), cowl: XY = [WALL.front, g('cowl.y')]
   const glass = clamp(g('glassEnd.x'), WALL.front, last), want: Record<AreaId, { top: XY[]; foot: [number, number] }> = {
     motor: { top: [at(nose), at(WHEEL.front), at(WHEEL.front + 70), cowl], foot: [nose, WALL.front] },
@@ -120,7 +128,7 @@ export function areasNow(s: Shape): Area[] {
   return least.map(({ id, top: small }) => {
     // The motor also reaches back to the windshield base, where the smallest cockpit starts.
     const low = id === 'motor' ? [...small, least[1].top[0]] : small
-    const { foot } = want[id], top = inset(want[id].top), t = top.map(() => 0), corner = (i: number): XY => [top[i][0] + (low[i][0] - top[i][0]) * t[i], top[i][1] + (low[i][1] - top[i][1]) * t[i]]
+    const { foot } = want[id], top = inset(want[id].top).map(([x, y]): XY => [x, Math.min(y, bottom(s, x) + BIGGEST[id].high)]), t = top.map(() => 0), corner = (i: number): XY => [top[i][0] + (low[i][0] - top[i][0]) * t[i], top[i][1] + (low[i][1] - top[i][1]) * t[i]]
     const tight = (l: XY[]) => l.some((q) => near(line, q, GAP.area))
     // Each corner starts on the car line and comes in, toward the smallest area, until its sides are clear.
     for (let n = 0, again = true; again && n < 60; n++) {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
 import { AREA_NAMES, WALL, areaPath, areasNow, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { BOX, BOXY, COUPE, FLOOR, HANDLES, WHEEL, WINDOW_FIELDS, clamp, draw, type Field, type Handle, type Shape, type ViewId, type XY } from './model'
+import { BOX, BOXY, COUPE, FLOOR, HANDLES, WHEEL, WINDOW_FIELDS, bowOf, clamp, draw, type Field, type Handle, type Shape, type ViewId, type XY } from './model'
 
 const BLUE = '#3b5bdb'
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
@@ -135,7 +135,7 @@ export function NodeTest() {
                 <h2 className="font-medium">{control.name}</h2>
                 <p className="mt-0.5 flex items-center gap-2 text-xs text-neutral-600"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden><Mark kind={control.kind} /></svg>{KIND[control.kind]}</p>
               </div>
-              {control.fields.map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
+              {control.fields.map((f) => <Row key={f.key} field={f} value={f.key.endsWith('.bow') ? bowOf(shape, f.key.slice(0, -4)) : shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
             </>
           ) : (
             <p className="text-neutral-600">Drag a node in any view, or pick one from the list.</p>

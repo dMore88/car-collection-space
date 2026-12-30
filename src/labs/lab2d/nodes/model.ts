@@ -135,14 +135,24 @@ const p = (s: Shape, k: string): XY => [g(s, `${k}.x`), g(s, `${k}.y`)]
 export const cornerOf = (s: Shape, k: string) => ({ x: g(s, `${k}.x`) + back(k) * g(s, `${k}.back`), y: g(s, `${k}.y`) - g(s, `${k}.drop`), z: g(s, `${k}.z`) })
 export const maxWide = (s: Shape) => Math.max(g(s, 'frontWheel.z'), g(s, 'rearWheel.z'))
 
-export const outlineOf = (s: Shape) => join(OUTLINE.map((id) => ({ id, at: p(s, id), round: g(s, `${id}.round`) })), OUTLINE_LINES.map((id) => ({ id, bow: g(s, `${id}.bow`) })))
+export const outlineOf = (s: Shape) => join(OUTLINE.map((id) => ({ id, at: p(s, id), round: g(s, `${id}.round`) })), OUTLINE_LINES.map((id) => ({ id, bow: bowOf(s, id) })))
 export const sideAt = (s: Shape, id: string): [XY, XY] => { const i = (OUTLINE_LINES as readonly string[]).indexOf(id); return [p(s, OUTLINE[i]), p(s, OUTLINE[i + 1])] }
+/** The curve of a line in the side view. It gets flatter where it would leave the box, so a curve never blocks its nodes. */
+export function bowOf(s: Shape, id: string): number {
+  const bow = g(s, `${id}.bow`)
+  if (!bow || !(OUTLINE_LINES as readonly string[]).includes(id)) return bow
+  const [a, b] = sideAt(s, id), fits = (t: number) => arc(a, b, bow * t).every(([x, y]) => x > -0.01 && x < BOX.long + 0.01 && y < BOX.high + 0.01)
+  if (fits(1)) return bow
+  let [lo, hi] = [0, 1]
+  for (let i = 0; i < 12; i++) { const t = (lo + hi) / 2; if (fits(t)) lo = t; else hi = t }
+  return bow * lo
+}
 
 function sideView(s: Shape): Drawn {
   const outline = outlineOf(s)
   // The cabin side: the four corners of the greenhouse. The window sits inside it, one pillar away from each edge.
   const c = ['cowl', 'roofStart', 'roofEnd', 'glassEnd'].map((k) => { const q = cornerOf(s, k); return [q.x, q.y] as XY })
-  const bows = ['windshield', 'roof', 'rearGlass'].map((k) => g(s, `${k}.bow`)), round = ['', 'roofStart', 'roofEnd', ''].map((k) => (k ? g(s, `${k}.round`) : 0))
+  const bows = ['windshield', 'roof', 'rearGlass'].map((k) => bowOf(s, k)), round = ['', 'roofStart', 'roofEnd', ''].map((k) => (k ? g(s, `${k}.round`) : 0))
   const cabin = join(c.map((at, i) => ({ at, round: round[i] })), bows.map((bow) => ({ bow })))
   const inset = [g(s, 'frontPillar.size'), 7, g(s, 'rearPillar.size'), 3]
   const moved = c.map((a, i) => { const b = c[(i + 1) % 4], [nx, ny] = normal(a, b), o = -inset[i]; return [[a[0] + nx * o, a[1] + ny * o], [b[0] + nx * o, b[1] + ny * o]] as [XY, XY] })
@@ -245,7 +255,7 @@ const outlineNode = (id: (typeof OUTLINE)[number], name: string, round: boolean)
 }
 const outlineLine = (id: (typeof OUTLINE_LINES)[number], name: string): Handle => ({
   id: `${id}.line`, name, kind: 'line', lights: [id], fields: [BOW(id)],
-  at: { side: (s) => { const [a, b] = sideAt(s, id), m = mid(a, b), n = normal(a, b), w = g(s, `${id}.bow`); return [m[0] + n[0] * w, m[1] + n[1] * w] } },
+  at: { side: (s) => { const [a, b] = sideAt(s, id), m = mid(a, b), n = normal(a, b), w = bowOf(s, id); return [m[0] + n[0] * w, m[1] + n[1] * w] } },
   move: (s, _, to) => { const [a, b] = sideAt(s, id), m = mid(a, b), n = normal(a, b); return { [`${id}.bow`]: (to[0] - m[0]) * n[0] + (to[1] - m[1]) * n[1] } },
 })
 const acrossCorner = (k: (typeof ACROSS)[number], name: string, end: 'front' | 'rear', round?: string): Handle => ({
