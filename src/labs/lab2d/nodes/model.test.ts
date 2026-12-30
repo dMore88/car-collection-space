@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { areasNow, reach, smallest, space, stoppedBy, stopsOf } from './areas'
 import { BOXY, COUPE, HANDLES, WINDOW_FIELDS, draw, join, tidy, type Shape, type XY } from './model'
 const turns = (l: XY[]) => { const q = l.filter((a, i) => !i || Math.hypot(a[0] - l[i - 1][0], a[1] - l[i - 1][1]) > 0.02); let [m, n] = [0, 0]; for (let i = 1; i < q.length - 1; i++) { const u = [q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]], v = [q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]]; const t = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; if (t > 0) m += t; else n -= t } return [m, n] }
 const fields = [...HANDLES.flatMap((h) => h.fields), ...WINDOW_FIELDS]
@@ -17,3 +18,24 @@ it('a round corner never turns the wrong way, and a line bends one way only', ()
 })
 it('rounding keeps the ends of the line direction', () => { const r = join([{ at: [0, 0] }, { at: [0, 100], round: 10, id: 'a' }, { at: [100, 100] }], [{}, {}]); expect(Math.min(...turns(r.line))).toBeLessThan(0.01); expect(Math.max(...turns(r.line))).toBeGreaterThan(75) })
 it('dragging a node puts it where the hand is', () => { for (const h of HANDLES) for (const v of Object.keys(h.at) as (keyof typeof h.at)[]) { const a = h.at[v]!(COUPE); const s = tidy({ ...COUPE, ...h.move(COUPE, v, a) }); const b = h.at[v]!(s); expect(Math.hypot(a[0] - b[0], a[1] - b[1]), h.id + v).toBeLessThan(0.3) } })
+
+const line = (s: Shape) => draw(s, 'side').outline.line
+const gap = (s: Shape) => Math.min(...smallest(s).flatMap((a) => a.top.slice(1).flatMap((b, i) => Array.from({ length: 21 }, (_, k) => space(line(s), [a.top[i][0] + ((b[0] - a.top[i][0]) * k) / 20, a.top[i][1] + ((b[1] - a.top[i][1]) * k) / 20])))))
+it('both starts leave room for the areas', () => { for (const s of [BOXY, COUPE]) expect(stopsOf(s)).toEqual([]) })
+it('the areas now stay 2 px inside the car line, and hold the smallest ones', () => { for (const s of [BOXY, COUPE]) for (const a of areasNow(s)) for (const q of a.top) expect(space(line(s), q), a.id).toBeGreaterThan(1.99) })
+it('no node, slider or drag can enter an area, an arch or leave the box', () => {
+  for (const start of [BOXY, COUPE]) {
+    for (const f of HANDLES.flatMap((h) => h.fields)) for (const v of [f.min, f.max]) expect(stopsOf(reach(start, { ...start, [f.key]: v })), `${f.key} ${v}`).toEqual([])
+    for (const h of HANDLES.filter((k) => k.at.side && k.kind !== 'line')) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400], [400, 100]] as XY[]) {
+      const s = reach(start, { ...start, ...h.move(start, 'side', to) }, h.id === 'cowl' ? undefined : { x: `${h.id}.x`, y: `${h.id}.y` })
+      expect(stopsOf(s), `${h.id} ${to}`).toEqual([])
+    }
+  }
+})
+it('the hood goes down until something is there, and says what', () => {
+  for (const [start, stop] of [[BOXY, ['motor', 'cockpit']], [COUPE, ['wheel']]] as [Shape, string[]][]) {
+    const to = { ...start, 'cowl.y': 50 }, s = reach(start, to)
+    expect(start['cowl.y'] - s['cowl.y']).toBeGreaterThan(10); expect(gap(s)).toBeGreaterThan(1.99)
+    expect(stopsOf(tidy({ ...s, 'cowl.y': s['cowl.y'] - 0.5 }))).toEqual(stoppedBy(s, to)); expect(stoppedBy(s, to)).toEqual(stop)
+  }
+})

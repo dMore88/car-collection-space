@@ -4,8 +4,10 @@ export type XY = readonly [number, number]
 export type Shape = Readonly<Record<string, number>>
 export type ViewId = 'side' | 'front' | 'rear' | 'top'
 
-export const WHEEL = { front: 119.5, rear: 499.5, r: 55, arch: 62 } as const
-export const FLOOR = 25
+/** The box every car fits in. x goes from its front to its back, y starts on the ground. A car is 700 px long at the start, 50 px away from each end. */
+export const BOX = { long: 800, high: 400 } as const
+export const WHEEL = { front: 180.7, rear: 596.3, r: 60.2, arch: 67.8 } as const
+export const FLOOR = 27.3
 
 const mid = (a: XY, b: XY): XY => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
 const dist = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1])
@@ -88,39 +90,40 @@ export const ACROSS = ['hoodFront', 'cowl', 'roofStart', 'roofEnd', 'glassEnd', 
 const back = (k: string) => (k === 'roofEnd' || k === 'glassEnd' || k === 'tailTop' ? -1 : 1)
 
 export const BOXY: Shape = {
-  'frontChin.x': 0, 'frontChin.y': 25, 'frontBumper.x': 0, 'frontBumper.y': 80, 'hoodFront.x': 0, 'hoodFront.y': 135, 'cowl.x': 220, 'cowl.y': 135, 'roofStart.x': 220, 'roofStart.y': 195,
-  'roofEnd.x': 490, 'roofEnd.y': 195, 'glassEnd.x': 490, 'glassEnd.y': 135, 'tailTop.x': 640, 'tailTop.y': 135, 'tailCut.x': 640, 'tailCut.y': 110, 'rearBumper.x': 640, 'rearBumper.y': 80, 'rearChin.x': 640, 'rearChin.y': 25,
-  'hoodFront.z': 116, 'cowl.z': 110, 'roofStart.z': 110, 'roofEnd.z': 110, 'glassEnd.z': 110, 'tailTop.z': 116,
-  'frontCorner.z': 132, 'frontWheel.z': 132, 'rearWheel.z': 132, 'rearCorner.z': 132,
-  'shoulder.y': 135, 'shoulder.in': 0, 'edge.y': 85, 'sill.in': 0, 'frontPillar.size': 8, 'rearPillar.size': 8,
+  'frontChin.x': 50, 'frontChin.y': 27.3, 'frontBumper.x': 50, 'frontBumper.y': 87.5, 'hoodFront.x': 50, 'hoodFront.y': 147.7, 'cowl.x': 281, 'cowl.y': 147.7, 'roofStart.x': 281, 'roofStart.y': 213.3,
+  'roofEnd.x': 585.9, 'roofEnd.y': 213.3, 'glassEnd.x': 585.9, 'glassEnd.y': 147.7, 'tailTop.x': 750, 'tailTop.y': 147.7, 'tailCut.x': 750, 'tailCut.y': 120.3, 'rearBumper.x': 750, 'rearBumper.y': 87.5, 'rearChin.x': 750, 'rearChin.y': 27.3,
+  'hoodFront.z': 126.9, 'cowl.z': 120.3, 'roofStart.z': 120.3, 'roofEnd.z': 120.3, 'glassEnd.z': 120.3, 'tailTop.z': 126.9,
+  'frontCorner.z': 144.4, 'frontWheel.z': 144.4, 'rearWheel.z': 144.4, 'rearCorner.z': 144.4,
+  'shoulder.y': 147.7, 'shoulder.in': 0, 'edge.y': 93, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
 }
 export const COUPE: Shape = {
-  ...BOXY, 'frontChin.x': 10, 'frontChin.y': 27, 'frontBumper.y': 81, 'frontBumper.round': 5, 'hoodFront.x': 27, 'hoodFront.y': 111, 'hoodFront.round': 6, 'nose.bow': 2, 'hood.bow': 6, 'cowl.x': 211, 'cowl.y': 144,
-  'windshield.bow': 6, 'roofStart.x': 305, 'roofStart.y': 192, 'roofStart.round': 7, 'roof.bow': 4, 'roofEnd.x': 432, 'roofEnd.y': 193, 'roofEnd.round': 9, 'rearGlass.bow': 2, 'glassEnd.x': 555, 'glassEnd.y': 157, 'glassEnd.round': 6,
-  'tailTop.x': 629, 'tailTop.y': 149, 'tailCut.x': 627, 'tailCut.y': 135, 'rearBumper.y': 107, 'rearBumper.round': 4, 'rearChin.x': 625, 'rearChin.y': 27,
-  'hoodFront.z': 62, 'hoodFront.back': 10, 'hoodFront.drop': 10, 'cowl.z': 104, 'cowl.back': 16, 'cowl.drop': 2, 'roofStart.z': 72, 'roofStart.back': 9, 'roofStart.drop': 5, 'roofEnd.z': 70, 'roofEnd.back': 0, 'roofEnd.drop': 5,
-  'glassEnd.z': 95, 'glassEnd.back': 28, 'glassEnd.drop': 6, 'tailTop.z': 78, 'tailTop.back': 9, 'tailTop.drop': 3,
-  'frontCorner.z': 122, 'frontCorner.back': 34, 'frontCorner.round': 4, 'fender.bow': 1, 'frontWheel.z': 135, 'frontWheel.round': 2, 'doors.bow': -11, 'rearWheel.z': 136, 'rearWheel.round': 2, 'rearCorner.z': 126, 'rearCorner.back': 25, 'rearCorner.round': 4,
-  'shoulder.y': 135, 'shoulder.in': 11, 'shoulder.round': 5, 'edge.y': 87, 'edge.round': 3, 'sill.in': 6, 'frontPillar.size': 7, 'rearPillar.size': 16,
+  ...BOXY, 'frontChin.x': 60.9, 'frontChin.y': 29.5, 'frontBumper.y': 88.6, 'frontBumper.round': 5, 'hoodFront.x': 79.5, 'hoodFront.y': 121.4, 'hoodFront.round': 6, 'nose.bow': 2.2, 'hood.bow': 6.6, 'cowl.x': 281, 'cowl.y': 157.5,
+  'windshield.bow': 6.6, 'roofStart.x': 383.6, 'roofStart.y': 210, 'roofStart.round': 7, 'roof.bow': 4.4, 'roofEnd.x': 522.5, 'roofEnd.y': 211.1, 'roofEnd.round': 9, 'rearGlass.bow': 2.2, 'glassEnd.x': 657, 'glassEnd.y': 171.7, 'glassEnd.round': 6,
+  'tailTop.x': 738, 'tailTop.y': 163, 'tailCut.x': 735.8, 'tailCut.y': 147.7, 'rearBumper.y': 117, 'rearBumper.round': 4, 'rearChin.x': 733.6, 'rearChin.y': 29.5,
+  'hoodFront.z': 67.8, 'hoodFront.back': 10.9, 'hoodFront.drop': 10.9, 'cowl.z': 113.8, 'cowl.back': 17.5, 'cowl.drop': 2.2, 'roofStart.z': 78.8, 'roofStart.back': 9.8, 'roofStart.drop': 5.5, 'roofEnd.z': 76.6, 'roofEnd.back': 0, 'roofEnd.drop': 5.5,
+  'glassEnd.z': 103.9, 'glassEnd.back': 30.6, 'glassEnd.drop': 6.6, 'tailTop.z': 85.3, 'tailTop.back': 9.8, 'tailTop.drop': 3.3,
+  'frontCorner.z': 133.4, 'frontCorner.back': 37.2, 'frontCorner.round': 4, 'fender.bow': 1.1, 'frontWheel.z': 147.7, 'frontWheel.round': 2, 'doors.bow': -12, 'rearWheel.z': 148.8, 'rearWheel.round': 2, 'rearCorner.z': 137.8, 'rearCorner.back': 27.3, 'rearCorner.round': 4,
+  'shoulder.y': 147.7, 'shoulder.in': 12, 'shoulder.round': 5, 'edge.y': 95.2, 'edge.round': 3, 'sill.in': 6.6, 'frontPillar.size': 7.7, 'rearPillar.size': 17.5,
 }
 
 const g = (s: Shape, k: string) => s[k] ?? 0
 
-/** Keeps the nodes in their order, inside the 800 x 600 x 400 px box, and every arc a gentle one. */
+/** Keeps the nodes in their order, inside the box, and every arc a gentle one. */
 export function tidy(to: Shape): Shape {
   const s: Record<string, number> = { ...to }, fix = (k: string, a: number, b: number) => { s[k] = Math.round(clamp(s[k] ?? 0, a, Math.max(a, b)) * 10) / 10 }
-  fix('cowl.x', 60, 420); fix('glassEnd.x', s['cowl.x'] + 120, 700)
-  fix('roofStart.x', s['cowl.x'] - 30, s['glassEnd.x'] - 40); fix('roofEnd.x', s['roofStart.x'] + 30, s['glassEnd.x'] + 30)
-  fix('hoodFront.x', -80, s['cowl.x'] - 40); fix('frontBumper.x', -80, 50); fix('frontChin.x', -80, 54)
-  fix('tailTop.x', Math.max(s['glassEnd.x'] + 10, 520), 720); fix('tailCut.x', 566, 720); fix('rearBumper.x', 566, 720); fix('rearChin.x', 566, 720)
-  fix('frontChin.y', 12, 60); fix('frontBumper.y', s['frontChin.y'] + 5, 130); fix('hoodFront.y', s['frontBumper.y'] + 5, 230); fix('cowl.y', 118, 260)
-  fix('rearChin.y', 12, 60); fix('rearBumper.y', s['rearChin.y'] + 5, 130); fix('tailCut.y', s['rearBumper.y'] + 4, 235); fix('tailTop.y', s['tailCut.y'] + 4, 260); fix('glassEnd.y', 118, 260)
-  fix('roofStart.y', s['cowl.y'] + 15, 380); fix('roofEnd.y', s['glassEnd.y'] + 15, 380)
-  for (const k of ['frontCorner', 'frontWheel', 'rearWheel', 'rearCorner']) fix(`${k}.z`, 60, 200)
+  // The windshield stands on the wall between the motor and the cockpit, so its base only goes up and down.
+  fix('cowl.x', 281, 281); fix('glassEnd.x', 412, 780)
+  fix('roofStart.x', s['cowl.x'] - 33, s['glassEnd.x'] - 44); fix('roofEnd.x', s['roofStart.x'] + 33, s['glassEnd.x'] + 33)
+  fix('hoodFront.x', 0, s['cowl.x'] - 44); fix('frontBumper.x', 0, 105); fix('frontChin.x', 0, 109)
+  fix('tailTop.x', Math.max(s['glassEnd.x'] + 11, 619), 800); fix('tailCut.x', 669, 800); fix('rearBumper.x', 669, 800); fix('rearChin.x', 669, 800)
+  fix('frontChin.y', 13, 66); fix('frontBumper.y', s['frontChin.y'] + 5, 142); fix('hoodFront.y', s['frontBumper.y'] + 5, 250); fix('cowl.y', 105, 285)
+  fix('rearChin.y', 13, 66); fix('rearBumper.y', s['rearChin.y'] + 5, 142); fix('tailCut.y', s['rearBumper.y'] + 4, 257); fix('tailTop.y', s['tailCut.y'] + 4, 285); fix('glassEnd.y', 105, 285)
+  fix('roofStart.y', s['cowl.y'] + 16, 400); fix('roofEnd.y', s['glassEnd.y'] + 16, 400)
+  for (const k of ['frontCorner', 'frontWheel', 'rearWheel', 'rearCorner']) fix(`${k}.z`, 66, 220)
   const wide = Math.max(s['frontWheel.z'], s['rearWheel.z'])
-  for (const k of ACROSS) { fix(`${k}.z`, 30, wide); fix(`${k}.back`, 0, 60); fix(`${k}.drop`, 0, 30) }
-  for (const k of ['frontCorner', 'rearCorner']) fix(`${k}.back`, 0, 70)
-  fix('shoulder.in', 0, 50); fix('sill.in', 0, 50); fix('shoulder.y', 95, Math.min(s['cowl.y'] - s['cowl.drop'], s['glassEnd.y'] - s['glassEnd.drop'])); fix('edge.y', 40, s['shoulder.y'] - 5)
+  for (const k of ACROSS) { fix(`${k}.z`, 33, wide); fix(`${k}.back`, 0, 66); fix(`${k}.drop`, 0, 33) }
+  for (const k of ['frontCorner', 'rearCorner']) fix(`${k}.back`, 0, 77)
+  fix('shoulder.in', 0, 55); fix('sill.in', 0, 55); fix('shoulder.y', 100, Math.min(s['cowl.y'] - s['cowl.drop'], s['glassEnd.y'] - s['glassEnd.drop'])); fix('edge.y', 44, s['shoulder.y'] - 5)
   for (const k of Object.keys(s)) { if (k.endsWith('.round')) fix(k, 0, 10); if (k.endsWith('.size')) fix(k, 3, 50); if (k.endsWith('.bow')) fix(k, -40, 40) }
   return s
 }
@@ -132,7 +135,7 @@ const p = (s: Shape, k: string): XY => [g(s, `${k}.x`), g(s, `${k}.y`)]
 export const cornerOf = (s: Shape, k: string) => ({ x: g(s, `${k}.x`) + back(k) * g(s, `${k}.back`), y: g(s, `${k}.y`) - g(s, `${k}.drop`), z: g(s, `${k}.z`) })
 export const maxWide = (s: Shape) => Math.max(g(s, 'frontWheel.z'), g(s, 'rearWheel.z'))
 
-const outlineOf = (s: Shape) => join(OUTLINE.map((id) => ({ id, at: p(s, id), round: g(s, `${id}.round`) })), OUTLINE_LINES.map((id) => ({ id, bow: g(s, `${id}.bow`) })))
+export const outlineOf = (s: Shape) => join(OUTLINE.map((id) => ({ id, at: p(s, id), round: g(s, `${id}.round`) })), OUTLINE_LINES.map((id) => ({ id, bow: g(s, `${id}.bow`) })))
 export const sideAt = (s: Shape, id: string): [XY, XY] => { const i = (OUTLINE_LINES as readonly string[]).indexOf(id); return [p(s, OUTLINE[i]), p(s, OUTLINE[i + 1])] }
 
 function sideView(s: Shape): Drawn {
@@ -152,14 +155,14 @@ function sideView(s: Shape): Drawn {
   const fits = w[3][0] - w[0][0] > 30 && w[2][0] - w[1][0] > 5 && w[1][1] - w[0][1] > 6 && w[2][1] - w[3][1] > 6
   const window = join(w.map((at, i) => ({ at, round: round[i] })), [...bows.map((bow) => ({ bow })), {}], true)
   const belt = (x: number) => lerp(c[0][1], c[3][1], clamp((x - c[0][0]) / (c[3][0] - c[0][0]), 0, 1))
-  const door = [Math.max(WHEEL.front + 78, c[0][0] + 12), Math.min(WHEEL.rear - 90, c[3][0] - 20)]
+  const door = [Math.max(WHEEL.front + 85, c[0][0] + 12), Math.min(WHEEL.rear - 98, c[3][0] - 22)]
   const top = (x: number) => { let y = 0; for (let i = 1; i < window.line.length; i++) { const [a, b] = [window.line[i - 1], window.line[i]]; if ((a[0] - x) * (b[0] - x) <= 0 && a[0] !== b[0]) y = Math.max(y, lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0]))) } return y }
   const pillar = clamp(door[1] - 14, w[1][0], w[2][0])
   return {
     outline, extra: [], glass: fits ? [window.line] : [],
     lines: [
       { d: cabin.line, thin: true }, { d: [c[0], c[3]], thin: true },
-      ...(door[1] - door[0] > 60 ? [{ d: [[door[0], belt(door[0])], [door[0], FLOOR + 12], [door[1], FLOOR + 12], [door[1], belt(door[1])]] as XY[] }] : []),
+      ...(door[1] - door[0] > 60 ? [{ d: [[door[0], belt(door[0])], [door[0], FLOOR + 13], [door[1], FLOOR + 13], [door[1], belt(door[1])]] as XY[] }] : []),
       ...(fits && pillar > w[0][0] ? [{ d: [[pillar, top(pillar)], [door[1], belt(door[1]) + 3]] as XY[] }] : []),
     ],
   }
@@ -230,15 +233,15 @@ export interface Handle {
   fields: Field[]
   lights: string[]
 }
-const X = (k: string): Field => ({ key: `${k}.x`, label: 'Forward / back', min: -80, max: 720 })
-const Y = (k: string): Field => ({ key: `${k}.y`, label: 'Down / up', min: 10, max: 380 })
-const Z = (k: string): Field => ({ key: `${k}.z`, label: 'Narrow / wide', min: 30, max: 200 })
+const X = (k: string): Field => ({ key: `${k}.x`, label: 'Forward / back', min: 0, max: 800 })
+const Y = (k: string): Field => ({ key: `${k}.y`, label: 'Down / up', min: 13, max: 400 })
+const Z = (k: string): Field => ({ key: `${k}.z`, label: 'Narrow / wide', min: 33, max: 220 })
 const ROUND = (k: string): Field => ({ key: `${k}.round`, label: 'Sharp / round', min: 0, max: 10, step: 0.5, unit: '' })
 const BOW = (k: string): Field => ({ key: `${k}.bow`, label: 'Inward / straight / outward', min: -40, max: 40 })
 
 const outlineNode = (id: (typeof OUTLINE)[number], name: string, round: boolean): Handle => {
   const i = OUTLINE.indexOf(id)
-  return { id, name, kind: round ? 'corner' : 'sharp', at: { side: (s) => p(s, id) }, move: (_, __, [x, y]) => ({ [`${id}.x`]: x, [`${id}.y`]: y }), fields: [X(id), Y(id), ...(round ? [ROUND(id)] : [])], lights: [OUTLINE_LINES[i - 1], OUTLINE_LINES[i], id].filter(Boolean) as string[] }
+  return { id, name, kind: round ? 'corner' : 'sharp', at: { side: (s) => p(s, id) }, move: (_, __, [x, y]) => ({ ...(id === 'cowl' ? {} : { [`${id}.x`]: x }), [`${id}.y`]: y }), fields: [...(id === 'cowl' ? [] : [X(id)]), Y(id), ...(round ? [ROUND(id)] : [])], lights: [OUTLINE_LINES[i - 1], OUTLINE_LINES[i], id].filter(Boolean) as string[] }
 }
 const outlineLine = (id: (typeof OUTLINE_LINES)[number], name: string): Handle => ({
   id: `${id}.line`, name, kind: 'line', lights: [id], fields: [BOW(id)],
@@ -249,13 +252,13 @@ const acrossCorner = (k: (typeof ACROSS)[number], name: string, end: 'front' | '
   id: `${k}.corner`, name, kind: round ? 'corner' : 'sharp', lights: [`${k}.across`, `${k}.corner`],
   at: { top: (s) => { const c = cornerOf(s, k); return [c.x, c.z] }, [end]: (s: Shape) => { const c = cornerOf(s, k); return [c.z, c.y] } },
   move: (s, v, [a, b]) => (v === 'top' ? { [`${k}.back`]: back(k) * (a - g(s, `${k}.x`)), [`${k}.z`]: b } : { [`${k}.z`]: a, [`${k}.drop`]: g(s, `${k}.y`) - b }),
-  fields: [Z(k), { key: `${k}.back`, label: 'Curve from above', min: 0, max: 60 }, { key: `${k}.drop`, label: 'Curve from the front', min: 0, max: 30 }, ...(round ? [ROUND(round)] : [])],
+  fields: [Z(k), { key: `${k}.back`, label: 'Curve from above', min: 0, max: 66 }, { key: `${k}.drop`, label: 'Curve from the front', min: 0, max: 33 }, ...(round ? [ROUND(round)] : [])],
 })
 const planNode = (k: string, name: string, x: (s: Shape) => number, way: 0 | 1 | -1): Handle => ({
   id: k, name, kind: 'corner', lights: [k, ...(k === 'frontCorner' ? ['fender', 'frontCorner.across'] : k === 'frontWheel' ? ['fender', 'doors'] : k === 'rearWheel' ? ['doors', 'quarter'] : ['quarter', 'rearCorner.across'])],
   at: { top: (s) => [x(s) + way * g(s, `${k}.back`), g(s, `${k}.z`)] },
   move: (s, _, [a, z]) => ({ [`${k}.z`]: z, ...(way ? { [`${k}.back`]: way * (a - x(s)) } : {}) }),
-  fields: [Z(k), ...(way ? [{ key: `${k}.back`, label: 'Curve from above', min: 0, max: 70 }] : []), ROUND(k)],
+  fields: [Z(k), ...(way ? [{ key: `${k}.back`, label: 'Curve from above', min: 0, max: 77 }] : []), ROUND(k)],
 })
 const planLine = (id: string, name: string, from: string, to: string): Handle => {
   const ends = (s: Shape): [XY, XY] => [HANDLES.find((h) => h.id === from)!.at.top!(s), HANDLES.find((h) => h.id === to)!.at.top!(s)]
@@ -278,8 +281,8 @@ export const HANDLES: Handle[] = [
   acrossCorner('hoodFront', 'Hood, front corner', 'front'), acrossCorner('cowl', 'Windshield, bottom corner', 'front'), acrossCorner('roofStart', 'Windshield, top corner', 'front', 'roofSide'),
   acrossCorner('roofEnd', 'Rear window, top corner', 'rear', 'roofSide'), acrossCorner('glassEnd', 'Rear window, bottom corner', 'rear'), acrossCorner('tailTop', 'Trunk, rear corner', 'rear'),
   { id: 'cabinSide.line', name: 'Cabin side', kind: 'line', lights: ['cabinSide', "cabinSide'"], fields: [BOW('cabinSide')], at: { front: onCabin('front'), rear: onCabin('rear') }, move: (s, v, to) => { const [a, b] = cabinEnds(s, v), m = mid(a, b), n = normal(a, b); return { 'cabinSide.bow': (to[0] - m[0]) * n[0] + (to[1] - m[1]) * n[1] } } },
-  { id: 'shoulder', name: 'Shoulder', kind: 'corner', lights: ['shoulder', "shoulder'"], at: ends((s) => [maxWide(s) - g(s, 'shoulder.in'), g(s, 'shoulder.y')]), move: (s, _, [z, y]) => ({ 'shoulder.in': maxWide(s) - z, 'shoulder.y': y }), fields: [{ key: 'shoulder.in', label: 'Outward / inward', min: 0, max: 50 }, Y('shoulder'), ROUND('shoulder')] },
+  { id: 'shoulder', name: 'Shoulder', kind: 'corner', lights: ['shoulder', "shoulder'"], at: ends((s) => [maxWide(s) - g(s, 'shoulder.in'), g(s, 'shoulder.y')]), move: (s, _, [z, y]) => ({ 'shoulder.in': maxWide(s) - z, 'shoulder.y': y }), fields: [{ key: 'shoulder.in', label: 'Outward / inward', min: 0, max: 55 }, Y('shoulder'), ROUND('shoulder')] },
   { id: 'edge', name: 'Body edge', kind: 'corner', lights: ['edge', "edge'"], at: ends((s) => [maxWide(s), g(s, 'edge.y')]), move: (s, _, [z, y]) => { const d = z - maxWide(s); return { 'edge.y': y, 'frontWheel.z': g(s, 'frontWheel.z') + d, 'rearWheel.z': g(s, 'rearWheel.z') + d, 'frontCorner.z': g(s, 'frontCorner.z') + d, 'rearCorner.z': g(s, 'rearCorner.z') + d } }, fields: [Y('edge'), ROUND('edge')] },
-  { id: 'sill', name: 'Bottom edge', kind: 'sharp', lights: ['sill', "sill'"], at: ends((s) => [maxWide(s) - g(s, 'sill.in'), FLOOR]), move: (s, _, [z]) => ({ 'sill.in': maxWide(s) - z }), fields: [{ key: 'sill.in', label: 'Outward / inward', min: 0, max: 50 }] },
+  { id: 'sill', name: 'Bottom edge', kind: 'sharp', lights: ['sill', "sill'"], at: ends((s) => [maxWide(s) - g(s, 'sill.in'), FLOOR]), move: (s, _, [z]) => ({ 'sill.in': maxWide(s) - z }), fields: [{ key: 'sill.in', label: 'Outward / inward', min: 0, max: 55 }] },
 ]
 export const WINDOW_FIELDS: Field[] = [{ key: 'frontPillar.size', label: 'Front pillar', min: 3, max: 50 }, { key: 'rearPillar.size', label: 'Rear pillar', min: 3, max: 50 }]
