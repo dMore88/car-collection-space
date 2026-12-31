@@ -10,22 +10,26 @@ export const WHEEL = { r: 50, arch: 60 } as const
 export const FLOOR = 35
 /** Half of a wheel opening, on the floor. */
 export const ARCH_FOOT = Math.sqrt(WHEEL.arch ** 2 - (WHEEL.r - FLOOR) ** 2)
-/** The box of each node: x from, x to, y from, y to. It starts at the smallest car and ends at the biggest one. */
+/** The two car sizes. The size locks the wheels, and with them the motor, the trunk and every box. `from` and `to` are the ends of the longest car, `top` its tallest roof. */
+export const SIZES = { small: { front: 180, rear: 500, from: 84, to: 645, top: 224 }, large: { front: 120, rear: 575, from: 0, to: 800, top: 285 } } as const
+export type Size = keyof typeof SIZES
+export const sizeOf = (s: Shape): Size => (s['wheel.rear'] === SIZES.small.rear ? 'small' : 'large')
+/** The floor bends where the motor and the trunk end, so a chin goes up and they stay still. */
+const BEND = { front: -72, rear: 111 } as const
 type Reach = readonly [number, number, number, number]
-const BOXES: Record<string, Reach> = {
-  frontChin: [0, 108, FLOOR, 75], frontBumper: [0, 108, 75, 107], nose: [0, 108, 107, 127], hoodFront: [0, 108, 127, 187], hood: [108, 250, 147, 187], cowl: [200, 250, 147, 187],
-  roofStart: [250, 330, 197, 285], roof: [330, 420, 197, 285], roofEnd: [420, 576, 176, 285], glassEnd: [500, 580, 152, 200], trunk: [580, 621, 152, 200],
-  tailTop: [621, 800, 158, 200], tailCut: [621, 800, 130, 158], rearBumper: [621, 800, 61, 130], rearChin: [621, 800, FLOOR, 61],
+function boxesOf({ front, rear, from, to, top }: (typeof SIZES)[Size]): Record<string, Reach> {
+  const [a, b] = [front - 72, rear + 121]
+  return {
+    frontChin: [from, a, FLOOR, 75], frontBumper: [from, a, 75, 107], nose: [from, a, 107, 127], hoodFront: [from, a, 127, 187], hood: [a, 250, 147, 187], cowl: [200, 250, 147, 187],
+    roofStart: [250, 330, 197, top], roof: [330, 420, 197, top], roofEnd: [420, rear + 1, 176, top], glassEnd: [rear, rear + 80, 152, 200], trunk: [rear + 80, b, 152, 200],
+    tailTop: [b, to, 158, 200], tailCut: [b, to, 130, 158], rearBumper: [b, to, 61, 130], rearChin: [b, to, FLOOR, 61],
+  }
 }
-/** The rear wheel of the smallest car, and how far back it can go. */
-const REAR = [500, 575] as const
-/** The boxes of a car. The ones around the trunk go with the rear wheel. */
-export function boxOf(s: Shape, id: string): Reach {
-  const [a, b, c, d] = BOXES[id], back = s['wheel.rear'] - REAR[0]
-  return id === 'glassEnd' || id === 'trunk' ? [a + back, b + back, c, d] : a === 621 ? [a + back, b, c, d] : BOXES[id]
-}
-/** How far each node can go in any car. */
-export const REACH: Record<string, Reach> = Object.fromEntries(Object.entries(BOXES).map(([id, [a, b, c, d]]) => [id, [a, id === 'glassEnd' || id === 'trunk' ? b + REAR[1] - REAR[0] : b, c, d]]))
+const BOXES = { small: boxesOf(SIZES.small), large: boxesOf(SIZES.large) }
+/** The box of a node: x from, x to, y from, y to. It starts at the shortest car of that size and ends at the longest one. */
+export const boxOf = (s: Shape, id: string): Reach => BOXES[sizeOf(s)][id]
+/** How far each node can go in any size. */
+export const REACH: Record<string, Reach> = Object.fromEntries(Object.entries(BOXES.small).map(([id, [a, b, c, d]]) => { const [e, f, g, h] = BOXES.large[id]; return [id, [Math.min(a, e), Math.max(b, f), Math.min(c, g), Math.max(d, h)]] }))
 /** The roof is never taller than this part of the length of the car. */
 export const TALLEST = 0.4
 
@@ -110,16 +114,16 @@ export const ACROSS = ['hoodFront', 'cowl', 'roofStart', 'roofEnd', 'glassEnd', 
 const back = (k: string) => (k === 'roofEnd' || k === 'glassEnd' || k === 'tailTop' ? -1 : 1)
 
 export const BOXY: Shape = {
-  'wheel.front': 150, 'wheel.rear': 565,
+  'wheel.front': SIZES.large.front, 'wheel.rear': SIZES.large.rear,
   'frontChin.x': 19, 'frontChin.y': 35, 'frontBumper.x': 19, 'frontBumper.y': 95.2, 'nose.x': 19, 'nose.y': 117, 'hoodFront.x': 19, 'hoodFront.y': 160, 'hood.x': 150, 'hood.y': 160, 'cowl.x': 250, 'cowl.y': 160, 'roofStart.x': 250, 'roofStart.y': 221,
-  'roof.x': 375, 'roof.y': 221, 'roofEnd.x': 566, 'roofEnd.y': 221, 'glassEnd.x': 566, 'glassEnd.y': 160, 'trunk.x': 660, 'trunk.y': 160, 'tailTop.x': 719, 'tailTop.y': 160, 'tailCut.x': 719, 'tailCut.y': 135, 'rearBumper.x': 719, 'rearBumper.y': 95.2, 'rearChin.x': 719, 'rearChin.y': 35,
+  'roof.x': 375, 'roof.y': 221, 'roofEnd.x': 576, 'roofEnd.y': 221, 'glassEnd.x': 576, 'glassEnd.y': 160, 'trunk.x': 675, 'trunk.y': 160, 'tailTop.x': 719, 'tailTop.y': 160, 'tailCut.x': 719, 'tailCut.y': 135, 'rearBumper.x': 719, 'rearBumper.y': 95.2, 'rearChin.x': 719, 'rearChin.y': 35,
   'hoodFront.z': 126.9, 'cowl.z': 120.3, 'roofStart.z': 120.3, 'roofEnd.z': 120.3, 'glassEnd.z': 120.3, 'tailTop.z': 126.9,
   'frontCorner.z': 144.4, 'frontWheel.z': 144.4, 'rearWheel.z': 144.4, 'rearCorner.z': 144.4,
   'shoulder.y': 160, 'shoulder.in': 0, 'edge.y': 100.7, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
 }
 export const COUPE: Shape = {
   ...BOXY,
-  'frontBumper.x': 19, 'frontBumper.y': 92, 'frontBumper.round': 9.5, 'nose.x': 32, 'nose.y': 113, 'nose.round': 3.5, 'hoodFront.x': 52, 'hoodFront.y': 127, 'hoodFront.round': 3.5, 'hood.x': 138, 'hood.y': 154, 'hood.round': 10, 'roofStart.x': 313.5, 'roofStart.y': 208, 'roofStart.round': 5.5, 'roof.x': 407.5, 'roof.y': 222, 'roof.round': 6, 'roofEnd.x': 506.5, 'roofEnd.y': 219, 'roofEnd.round': 10, 'glassEnd.x': 626, 'glassEnd.y': 177.2, 'glassEnd.round': 6,
+  'frontBumper.x': 19, 'frontBumper.y': 92, 'frontBumper.round': 9.5, 'nose.x': 32, 'nose.y': 113, 'nose.round': 3.5, 'hoodFront.x': 48, 'hoodFront.y': 127, 'hoodFront.round': 3.5, 'hood.x': 138, 'hood.y': 154, 'hood.round': 10, 'roofStart.x': 313.5, 'roofStart.y': 208, 'roofStart.round': 5.5, 'roof.x': 407.5, 'roof.y': 222, 'roof.round': 6, 'roofEnd.x': 506.5, 'roofEnd.y': 219, 'roofEnd.round': 10, 'glassEnd.x': 626, 'glassEnd.y': 177.2, 'glassEnd.round': 6,
   'trunk.x': 686, 'trunk.y': 171, 'trunk.round': 5,
   'frontChin.x': 29.9, 'frontChin.y': 35, 'cowl.x': 250, 'cowl.y': 163,
   'tailTop.x': 707, 'tailTop.y': 168.5, 'tailCut.x': 704.8, 'tailCut.y': 153.2, 'rearBumper.y': 122.5, 'rearBumper.round': 4, 'rearChin.x': 702.6, 'rearChin.y': 35,
@@ -135,21 +139,14 @@ const g = (s: Shape, k: string) => s[k] ?? 0
 const NEAR: Record<string, readonly [string, number, number]> = { nose: ['frontBumper', 0, 40], hoodFront: ['frontBumper', 0, 50], frontChin: ['frontBumper', 0, 35], tailTop: ['rearBumper', -45, 10], tailCut: ['rearBumper', -45, 5], rearChin: ['rearBumper', -40, 0] }
 /** The hood never goes down to the windshield: the front pushes these up, and they stay up when it comes down again. */
 export const PUSHED = ['hood.y', 'cowl.y'] as const
-/** The floor bends where the motor and the trunk end, so a chin goes up and they stay still. */
-const BEND = { front: -72, rear: 111 } as const
-
 /** Keeps every node in its box and in its order. `held` is the node that leads. */
 export function tidy(to: Shape, held?: string): Shape {
   const s: Record<string, number> = { ...to }, fix = (k: string, a: number, b: number) => { s[k] = Math.round(clamp(s[k] ?? 0, a, Math.max(a, b)) * 10) / 10 }
-  const near = held ? NEAR[held] : undefined
-  if (near) { fix(`${held}.x`, REACH[held!][0], REACH[held!][1]); fix(`${near[0]}.x`, s[`${held}.x`] - near[2], s[`${held}.x`] - near[1]) }
-  for (const k of ['frontBumper', 'rearBumper']) fix(`${k}.x`, REACH[k][0], REACH[k][1])
-  const front = s['frontBumper.x'], rear = s['rearBumper.x']
-  // The wheels follow the ends of the car: the front one stands 72 to 135 px behind the bumper, the rear one 121 to 225 px before it.
-  const first = held === 'frontChin' || held === 'nose' ? Math.max(front, s[`${held}.x`]) : front, last = near?.[0] === 'rearBumper' ? Math.min(rear, s[`${held}.x`]) : rear
-  fix('wheel.front', Math.max(120, first - BEND.front), Math.min(180, front + 135)); fix('wheel.rear', Math.max(REAR[0], rear - 225), Math.min(REAR[1], last - 121))
+  const ends = (id: string) => { const [a, b] = boxOf(s, id); return [a, b] as const }, near = held ? NEAR[held] : undefined
+  if (near) { fix(`${held}.x`, ...ends(held!)); fix(`${near[0]}.x`, s[`${held}.x`] - near[2], s[`${held}.x`] - near[1]) }
+  for (const k of ['frontBumper', 'rearBumper']) fix(`${k}.x`, ...ends(k))
   const x = (id: string, a = 0, b: number = BOX.long) => { const r = boxOf(s, id); fix(`${id}.x`, Math.max(r[0], a), Math.min(r[1], b)) }, y = (id: string, a = 0) => { const r = boxOf(s, id); fix(`${id}.y`, Math.max(r[2], a), r[3]) }
-  for (const [id, [end, a, b]] of Object.entries(NEAR)) x(id, s[`${end}.x`] + a, Math.min(s[`${end}.x`] + b, id === 'frontChin' ? s['wheel.front'] + BEND.front : BOX.long))
+  for (const [id, [end, a, b]] of Object.entries(NEAR)) x(id, s[`${end}.x`] + a, s[`${end}.x`] + b)
   x('cowl'); x('hood', 0, s['cowl.x'] - 10); x('roofStart'); x('roof'); x('glassEnd'); x('roofEnd', 0, s['glassEnd.x']); x('trunk', s['glassEnd.x'] + 5)
   y('frontChin'); y('frontBumper', s['frontChin.y'] + 5); y('nose', s['frontBumper.y'] + 4); y('hoodFront', s['nose.y'] + 4); y('hood', s['hoodFront.y']); y('cowl', s['hood.y'])
   y('rearChin'); y('rearBumper', s['rearChin.y'] + 5); y('tailCut', s['rearBumper.y'] + 4); y('tailTop', s['tailCut.y'] + 4); y('glassEnd'); y('trunk')
@@ -164,9 +161,20 @@ export function tidy(to: Shape, held?: string): Shape {
 }
 
 /** How tall this car can be. */
-export const topOf = (s: Shape) => Math.min(REACH.roofStart[3], TALLEST * (Math.max(s['rearBumper.x'], s['tailTop.x']) - Math.min(s['frontBumper.x'], s['nose.x'], s['hoodFront.x'], s['frontChin.x'])))
+export const topOf = (s: Shape) => Math.min(SIZES[sizeOf(s)].top, TALLEST * (Math.max(s['rearBumper.x'], s['tailTop.x']) - Math.min(s['frontBumper.x'], s['nose.x'], s['hoodFront.x'], s['frontChin.x'])))
 /** The bottom of the car, from the rear chin to the front one. It bends where the areas end, so each chin moves alone. */
 export const floorOf = (s: Shape): XY[] => [p(s, 'rearChin'), [g(s, 'wheel.rear') + BEND.rear, FLOOR], [g(s, 'wheel.front') + BEND.front, FLOOR], p(s, 'frontChin')]
+
+/** The same car in the other size: each node keeps its place inside its box. */
+export function resize(s: Shape, size: Size): Shape {
+  if (sizeOf(s) === size) return s
+  const { front, rear } = SIZES[size], to: Record<string, number> = { ...s, 'wheel.front': front, 'wheel.rear': rear }
+  for (const id of OUTLINE) { const [a, b] = boxOf(s, id), [c, d] = boxOf(to, id); to[`${id}.x`] = lerp(c, d, (s[`${id}.x`] - a) / (b - a)) }
+  for (const id of ['roofStart', 'roof', 'roofEnd']) to[`${id}.y`] = Math.min(to[`${id}.y`], Math.floor(topOf(to) * 10) / 10)
+  return tidy(to)
+}
+/** The limits of a slider in this car. */
+export const limitsOf = (s: Shape, f: Field): Field => { const [id, way] = f.key.split('.'), r = BOXES.large[id] && boxOf(s, id); return !r || (way !== 'x' && way !== 'y') ? f : { ...f, min: Math.round(r[way === 'x' ? 0 : 2]), max: Math.round(r[way === 'x' ? 1 : 3]) } }
 
 export interface Drawn { outline: Path; lines: { d: XY[]; id?: string; thin?: boolean }[]; glass: XY[][]; extra: Path[] }
 

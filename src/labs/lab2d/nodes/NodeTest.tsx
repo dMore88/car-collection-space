@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
 import { AREA_NAMES, STOP_NAMES, WALL, areaPath, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, floorOf, type Field, type Handle, type Shape, type ViewId, type XY } from './model'
+import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, floorOf, limitsOf, resize, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
 
 const BLUE = '#3b5bdb'
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
@@ -64,7 +64,8 @@ export function NodeTest() {
   const save = (run: string) => { if (run !== last.current || !run) setPast((p) => [...p.slice(-60), shape]); last.current = run }
   const set = (key: string, v: number) => { save(key); const to = { ...shape, [key]: v }, next = reach(shape, to); setStops(stoppedBy(next, to)); setShape(next) }
   const undo = () => { last.current = ''; setStops([]); setPast((p) => { if (p.length) setShape(p[p.length - 1]); return p.slice(0, -1) }) }
-  const start = (id: keyof typeof starts) => { save(''); setStops([]); setShape(starts[id]); setPicked(null) }
+  const start = (id: keyof typeof starts) => { save(''); setStops([]); setShape(resize(starts[id], sizeOf(shape))); setPicked(null) }
+  const setSize = (size: Size) => { save(''); setStops([]); setShape(resize(shape, size)) }
   const where = (view: ViewId, e: PointerEvent): XY => { const m = groups.current[view]!.getScreenCTM()!.inverse(), q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [q.x, -q.y] }
 
   const down = (h: Handle, view: ViewId) => (e: PointerEvent<SVGGElement>) => {
@@ -111,7 +112,7 @@ export function NodeTest() {
   }, [])
   useEffect(() => { if (picked?.held) hold(picked.id, picked.view) }, [picked])
   const copy = async () => {
-    const text = JSON.stringify({ format: 'car-nodes-test', version: 4, units: 'px', nodes: shape }, null, 1)
+    const text = JSON.stringify({ format: 'car-nodes-test', version: 5, units: 'px', size: sizeOf(shape), nodes: shape }, null, 1)
     try { await navigator.clipboard.writeText(text); setCopied('Copied. Paste it in the chat.') } catch { setCopied('The browser blocked the copy. Select the text below.') }
   }
   const button = 'rounded border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40'
@@ -128,6 +129,13 @@ export function NodeTest() {
             <button type="button" className={button} disabled={!past.length} onClick={undo}>Undo</button>
           </div>
         </section>
+        <section className="space-y-2 border-t border-neutral-200 pt-4">
+          <h2 className="font-medium">Size</h2>
+          <div className="flex gap-2">
+            {(['small', 'large'] as const).map((k) => <button key={k} type="button" aria-pressed={sizeOf(shape) === k} className={`flex-1 rounded border px-3 py-1.5 text-xs ${sizeOf(shape) === k ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-300 hover:bg-neutral-50'}`} onClick={() => sizeOf(shape) !== k && setSize(k)}>{k === 'small' ? 'Small' : 'Large'}</button>)}
+          </div>
+          <p className="text-xs text-neutral-600">The size locks the wheels. Your car keeps its style.</p>
+        </section>
         <section className="space-y-3 border-t border-neutral-200 pt-4">
           {control ? (
             <>
@@ -135,7 +143,7 @@ export function NodeTest() {
                 <h2 className="font-medium">{control.name}</h2>
                 <p className="mt-0.5 flex items-center gap-2 text-xs text-neutral-600"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden><Mark kind={control.kind} /></svg>{KIND[control.kind]}</p>
               </div>
-              {control.fields.map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
+              {control.fields.map((f) => limitsOf(shape, f)).map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
             </>
           ) : (
             <p className="text-neutral-600">Drag a node in any view, or pick one from the list.</p>
@@ -168,12 +176,12 @@ export function NodeTest() {
           <span className="flex items-center gap-4">
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.areas} onChange={(e) => setShow((s) => ({ ...s, areas: e.target.checked }))} />Areas</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.rooms} onChange={(e) => setShow((s) => ({ ...s, rooms: e.target.checked }))} />Node boxes</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.ghost} onChange={(e) => setShow((s) => ({ ...s, ghost: e.target.checked }))} />My coupe (blue line)</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" disabled={sizeOf(shape) === 'small'} checked={show.ghost && sizeOf(shape) === 'large'} onChange={(e) => setShow((s) => ({ ...s, ghost: e.target.checked }))} />My coupe (blue line)</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.nodes} onChange={(e) => setShow((s) => ({ ...s, nodes: e.target.checked }))} />Nodes</label>
             <button type="button" className={button} onClick={copy}>Copy JSON</button>
           </span>
         </div>
-        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 4, units: 'px', nodes: shape })} />}</div>}
+        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 5, units: 'px', size: sizeOf(shape), nodes: shape })} />}</div>}
         <svg viewBox="0 0 1225 850" className="min-h-0 w-full flex-1 touch-none select-none" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <rect width="1225" height="850" fill="#fff" onPointerDown={() => setPicked(null)} />
           {VIEWS.map(({ id, title, x, y }) => {
@@ -192,7 +200,7 @@ export function NodeTest() {
                 {d.glass.map((l, i) => <path key={i} d={path(l) + 'Z'} fill="#ececec" stroke="#171717" strokeWidth="1.1" strokeLinejoin="round" />)}
                 {d.lines.map((l, i) => <path key={i} d={path(l.d)} fill="none" stroke={l.thin ? '#8a8a8a' : '#171717'} strokeWidth={l.thin ? 0.8 : 1.1} strokeLinejoin="round" />)}
                 <path d={path(id === 'side' ? [...d.outline.line, ...floorOf(shape)] : d.outline.line) + 'Z'} fill="none" stroke="#171717" strokeWidth="2" strokeLinejoin="round" />
-                {show.ghost && <g fill="none" stroke={BLUE} strokeOpacity="0.45" strokeWidth="1"><path d={blue(grow(old.outline, id === 'side' || id === 'top' ? id : 'ends'))} /></g>}
+                {show.ghost && sizeOf(shape) === 'large' && <g fill="none" stroke={BLUE} strokeOpacity="0.45" strokeWidth="1"><path d={blue(grow(old.outline, id === 'side' || id === 'top' ? id : 'ends'))} /></g>}
                 {id === 'side' && [shape['wheel.front'], shape['wheel.rear']].map((w, i) => <g key={i}><path d={archPath(w)} fill="#fff" /><rect x={w - 57} y={-37} width={114} height={36} fill="#fff" /><path d={archPath(w)} fill="none" stroke="#171717" strokeWidth="1.8" /><circle cx={w} cy={-WHEEL.r} r={WHEEL.r} fill="#fff" stroke="#171717" strokeWidth="1.8" /><circle cx={w} cy={-WHEEL.r} r={34} fill="none" stroke="#525252" /></g>)}
                 {id === 'side' && show.areas && (
                   <g pointerEvents="none">
