@@ -48,13 +48,21 @@ export type RenderStyle = (typeof RENDER_STYLES)[number]
 
 export const VIEWS = ['3/4 front', '3/4 rear', 'side', 'front', 'rear', 'top'] as const
 export type View = (typeof VIEWS)[number]
-export type Model = 'drawn' | 'standin'
+export type Model = 'base' | 'shape' | 'drawn' | 'standin'
 
 type LabState = {
-  /** Drawn coupe (2D Lab, default size) or the old stand-in with free sliders. */
+  /** The base coupe (hand-placed cage), the bare shape, the drawn coupe of PR #25, or the old stand-in with free sliders. */
   model: Model
+  /** Base coupe: the 2D drawing behind the car in the flat views, and see-through panels. */
+  blueprint: boolean
+  seeThrough: boolean
+  toggleBlueprint: () => void
+  toggleSeeThrough: () => void
   view: View
   overlay: boolean
+  /** Bare shape: draw its cage lines (the panels) on the clay. */
+  panels: boolean
+  togglePanels: () => void
   setModel: (model: Model) => void
   setView: (view: View) => void
   toggleOverlay: () => void
@@ -72,9 +80,15 @@ type LabState = {
 }
 
 export const useLab = create<LabState>((set) => ({
-  model: 'drawn',
+  model: 'base',
+  blueprint: true,
+  seeThrough: false,
+  toggleBlueprint: () => set((s) => ({ blueprint: !s.blueprint })),
+  toggleSeeThrough: () => set((s) => ({ seeThrough: !s.seeThrough })),
   view: '3/4 front',
   overlay: false,
+  panels: false,
+  togglePanels: () => set((s) => ({ panels: !s.panels })),
   setModel: (model) => set({ model }),
   setView: (view) => set({ view }),
   toggleOverlay: () => set((s) => ({ overlay: !s.overlay })),
