@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
-import { AREA_NAMES, STOP_NAMES, WALL, areaPath, areasNow, reach, roomsOf, smallest, stoppedBy, withRooms, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, WHEEL, WINDOW_FIELDS, bowOf, clamp, draw, floorOf, type Field, type Handle, type Shape, type ViewId, type XY } from './model'
+import { AREA_NAMES, STOP_NAMES, WALL, areaPath, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
+import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, floorOf, type Field, type Handle, type Shape, type ViewId, type XY } from './model'
 
 const BLUE = '#3b5bdb'
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
@@ -17,7 +17,7 @@ const COLORS: Record<AreaId, string> = { motor: '#3b5bdb', cockpit: '#2f9e44', t
 /** The approved coupe is 640 px long. Here it is 700 px, with its windshield on the windshield line. */
 const GROW = 700 / 640
 const grow = (l: readonly XY[], kind: 'side' | 'top' | 'ends') => l.map(([a, b]) => [a * GROW + (kind === 'ends' ? 0 : 19), b * GROW + (kind === 'top' ? 0 : 5.5)] as const)
-const starts = { boxy: withRooms(BOXY), coupe: withRooms(COUPE) }
+const starts = { boxy: BOXY, coupe: COUPE }
 const KIND = { corner: 'Corner: sharp or round', sharp: 'Corner: always sharp', line: 'Line: straight or curved' }
 
 function Mark({ kind, r = 4.2, on }: { kind: Handle['kind']; r?: number; on?: boolean }) {
@@ -57,7 +57,7 @@ export function NodeTest() {
   const groups = useRef<Partial<Record<ViewId, SVGGElement | null>>>({}), drag = useRef<{ h: Handle; view: ViewId; from: Shape; now: Shape; off: XY; moved: boolean } | null>(null), last = useRef('')
   const ghost = useMemo(() => drawnMap(buildCar(DEFAULT_SETTINGS), DEFAULT_SETTINGS.sizes), [])
   const drawn = useMemo(() => Object.fromEntries(VIEWS.map(({ id }) => [id, draw(shape, id)])) as Record<ViewId, ReturnType<typeof draw>>, [shape])
-  const [now, least, rooms] = useMemo(() => [areasNow(shape), smallest(shape), roomsOf(shape)] as const, [shape])
+  const least = useMemo(() => smallest(shape), [shape])
   const control = HANDLES.find((h) => h.id === picked?.id), lit = HANDLES.find((h) => h.id === (over ?? picked?.id))?.lights ?? []
 
   /** One undo step for each drag, or for each run of the same slider. */
@@ -88,8 +88,8 @@ export function NodeTest() {
     const next: Record<string, number> = d.h.move(d.from, d.view, to)
     for (const k of Object.keys(next)) if (k.endsWith('.bow') && Math.abs(next[k]) < 2) next[k] = 0
     setSnap(marks.x !== undefined || marks.y !== undefined ? marks : null)
-    // The car line stops at the smallest areas. In the side view, the node slides along them.
-    const ask: Shape = { ...d.from, ...next }, held = `${d.h.id}.x` in next ? d.h.id : undefined
+    // The car line stops at the areas. In the side view, the node slides along them.
+    const ask: Shape = { ...d.from, ...Object.fromEntries(PUSHED.map((k) => [k, d.now[k]])), ...next }, held = `${d.h.id}.x` in next ? d.h.id : undefined
     d.now = reach(d.now, ask, held)
     setStops(stoppedBy(d.now, ask, held)); setShape(d.now)
   }
@@ -111,7 +111,7 @@ export function NodeTest() {
   }, [])
   useEffect(() => { if (picked?.held) hold(picked.id, picked.view) }, [picked])
   const copy = async () => {
-    const text = JSON.stringify({ format: 'car-nodes-test', version: 3, units: 'px', nodes: shape }, null, 1)
+    const text = JSON.stringify({ format: 'car-nodes-test', version: 4, units: 'px', nodes: shape }, null, 1)
     try { await navigator.clipboard.writeText(text); setCopied('Copied. Paste it in the chat.') } catch { setCopied('The browser blocked the copy. Select the text below.') }
   }
   const button = 'rounded border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40'
@@ -135,7 +135,7 @@ export function NodeTest() {
                 <h2 className="font-medium">{control.name}</h2>
                 <p className="mt-0.5 flex items-center gap-2 text-xs text-neutral-600"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden><Mark kind={control.kind} /></svg>{KIND[control.kind]}</p>
               </div>
-              {control.fields.map((f) => <Row key={f.key} field={f} value={f.key.endsWith('.bow') ? bowOf(shape, f.key.slice(0, -4)) : shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
+              {control.fields.map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
             </>
           ) : (
             <p className="text-neutral-600">Drag a node in any view, or pick one from the list.</p>
@@ -167,13 +167,13 @@ export function NodeTest() {
           <span className="tabular-nums">{size[0]} px long, {size[1]} px high, {size[2]} px wide{stops.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {stops.map((k) => STOP_NAMES[k]).join(', ')}</strong>}</span>
           <span className="flex items-center gap-4">
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.areas} onChange={(e) => setShow((s) => ({ ...s, areas: e.target.checked }))} />Areas</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.rooms} onChange={(e) => setShow((s) => ({ ...s, rooms: e.target.checked }))} />Node rooms</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.rooms} onChange={(e) => setShow((s) => ({ ...s, rooms: e.target.checked }))} />Node boxes</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.ghost} onChange={(e) => setShow((s) => ({ ...s, ghost: e.target.checked }))} />My coupe (blue line)</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.nodes} onChange={(e) => setShow((s) => ({ ...s, nodes: e.target.checked }))} />Nodes</label>
             <button type="button" className={button} onClick={copy}>Copy JSON</button>
           </span>
         </div>
-        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 3, units: 'px', nodes: shape })} />}</div>}
+        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 4, units: 'px', nodes: shape })} />}</div>}
         <svg viewBox="0 0 1225 850" className="min-h-0 w-full flex-1 touch-none select-none" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <rect width="1225" height="850" fill="#fff" onPointerDown={() => setPicked(null)} />
           {VIEWS.map(({ id, title, x, y }) => {
@@ -198,17 +198,17 @@ export function NodeTest() {
                   <g pointerEvents="none">
                     <rect y={-BOX.high} width={BOX.long} height={BOX.high} fill="none" stroke="#737373" strokeDasharray="5 4" />
                     {[WALL, shape['wheel.rear']].map((w, i) => <line key={i} x1={w} x2={w} y1={-BOX.high} y2={0} stroke="#e03131" strokeWidth="0.8" />)}
-                    {now.map((a) => <path key={a.id} d={path(areaPath(a))} fill={COLORS[a.id]} fillOpacity="0.14" stroke={COLORS[a.id]} strokeOpacity="0.6" strokeWidth="0.9" />)}
-                    {least.map((a) => <path key={a.id} d={path(areaPath(a))} fill={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} fillOpacity={stops.includes(a.id) ? 0.4 : 0.26} stroke={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} strokeWidth="1" strokeDasharray="4 3" />)}
+                    {least.map((a) => <path key={a.id} d={path(areaPath(a))} fill={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} fillOpacity={stops.includes(a.id) ? 0.4 : 0.26} stroke={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} strokeWidth="1" />)}
                     {least.map((a) => <text key={a.id} x={a.foot[0][0] + 9} y={-a.foot[0][1] - 9} fontSize="12" fill="#171717">{AREA_NAMES[a.id]}</text>)}
                   </g>
                 )}
-                {id === 'side' && show.rooms && <g pointerEvents="none">{Object.entries(rooms).map(([k, r]) => <rect key={k} x={r.x} y={-r.y - r.h} width={r.w} height={r.h} fill="#8a5a13" fillOpacity={k === picked?.id ? 0.4 : 0.16} stroke="#8a5a13" strokeOpacity={k === picked?.id ? 1 : 0.5} strokeWidth="0.8" />)}</g>}
+                {id === 'side' && show.rooms && <g pointerEvents="none">{OUTLINE.map((k) => { const [a, b, c, e] = boxOf(shape, k), on = k === picked?.id; return <rect key={k} x={a} y={-e} width={b - a} height={e - c} fill="#8a5a13" fillOpacity={on ? 0.4 : 0.14} stroke="#8a5a13" strokeOpacity={on ? 1 : 0.5} strokeWidth="0.8" /> })}</g>}
                 <g fill="none" stroke={BLUE} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
                   {parts(lit).map((l, i) => <path key={i} d={path(l)} />)}
                   {d.lines.filter((l) => l.id && lit.includes(l.id)).map((l, i) => <path key={i} d={path(l.d)} />)}
                 </g>
                 {snap?.view === id && <g stroke="#e03131" strokeWidth="0.8" strokeDasharray="4 3">{snap.x !== undefined && <line x1={snap.x} x2={snap.x} y1={flat ? -200 : -400} y2={flat ? 200 : 10} />}{snap.y !== undefined && <line x1={id === 'side' || flat ? 0 : -180} x2={id === 'side' || flat ? BOX.long : 180} y1={-snap.y} y2={-snap.y} />}</g>}
+                {id === 'side' && show.nodes && floorOf(shape).slice(1, 3).map(([a, b]) => <rect key={a} x={a - 3} y={-b - 3} width="6" height="6" fill="#fff" stroke="#171717" pointerEvents="none" />)}
                 {show.nodes && [...HANDLES].sort((a, b) => +(a.id === picked?.id) - +(b.id === picked?.id)).filter((h) => h.at[id]).map((h) => {
                   const [a, b] = h.at[id]!(shape), on = h.id === picked?.id
                   return (
