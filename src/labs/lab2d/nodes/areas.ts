@@ -127,7 +127,7 @@ export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
   if (free(all) && (lead === 'cowl' || lead === 'hood') && all[`${lead}.y`] > Math.max(to[`${lead}.y`], boxOf(all, lead)[2]) + 0.05) return ['hood']
   if (free(all)) {
     const past = (k: string) => Math.abs((all[k] ?? 0) - (to[k] ?? 0)) > 3, side = REACH[lead ?? ''] && Math.hypot(all[`${lead}.x`] - to[`${lead}.x`], all[`${lead}.y`] - to[`${lead}.y`]) > 3
-    return side || Object.keys(to).some((k) => /\.(z|in)$/.test(k) && past(k)) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && past('edge.y')) ? ['end'] : []
+    return side || Object.keys(to).some((k) => /\.(z|in)$/.test(k) && (k !== 'roof.z' || lead === 'roof') && past(k)) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && past('edge.y')) ? ['end'] : []
   }
   for (const t of [0.01, 0.03, 0.1, 0.3, 1]) {
     const hit = stopsOf(tidy(Object.fromEntries(Object.keys(to).map((k) => [k, (s[k] ?? 0) + (to[k] - (s[k] ?? 0)) * t])), lead))
