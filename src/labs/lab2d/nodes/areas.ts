@@ -1,5 +1,5 @@
 // The three areas inside the car: motor, cockpit and trunk. They never change their shape. The wheels hold them, and the car can't be smaller than them.
-import { BOX, BOXY, FLOOR, OUTLINE, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outlineOf, resize, sizeOf, tidy, topOf, topOutline, type Shape, type Size, type XY } from './model'
+import { BOX, BOXY, FLOOR, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outlineOf, resize, sizeOf, tidy, topOf, topOutline, type Shape, type Size, type XY } from './model'
 
 /** The windshield line. The motor ends here, and the cockpit starts 10 px behind it. */
 export const WALL = 250
@@ -105,14 +105,15 @@ function until(from: Shape, to: Shape, held?: string): Shape {
   return best
 }
 const heldIn = (from: Shape, to: Shape) => { const k = Object.keys(to).filter((q) => to[q] !== (from[q] ?? 0)); return (k.find((q) => REACH[q.split('.')[0]] && /\.[xy]$/.test(q)) ?? k[0])?.split('.')[0] }
-/** The closest car to the one you ask for. `held` is a node in the hand: it keeps following the hand along the limit. */
-export function reach(from: Shape, ask: Shape, held?: string): Shape {
+/** The closest car to the one you ask for. `held` is a node in the hand: it keeps following the hand along the limit. `lifts` lets it go up over an area, for a view that shows the height. */
+export function reach(from: Shape, ask: Shape, held?: string, lifts = true): Shape {
   const to = { ...from, ...ask }
   const lead = held ?? heldIn(from, to)
   let s = until(from, to, lead)
   if (!held || free(tidy(to, lead))) return s
-  const [x, y] = [`${held}.x`, `${held}.y`], off = (q: Shape) => Math.hypot(q[x] - to[x], q[y] - to[y])
-  for (const k of [x, y, x, y]) s = until(s, { ...s, [k]: to[k] }, lead)
+  const y = `${held}.y`, ways = ['x', 'y', 'z'].map((k) => `${held}.${k}`).filter((k) => k in to), off = (q: Shape) => Math.hypot(...ways.map((k) => q[k] - to[k]))
+  for (const k of [...ways, ...ways]) s = until(s, { ...s, [k]: to[k] }, lead)
+  if (!lifts) return s
   // Or straight above the hand, on top of the area.
   const lift = (d: number) => tidy({ ...to, [y]: to[y] + d }, lead), best = off(s)
   for (let d = 8; d < best + 8; d += 8) if (free(lift(d))) {
@@ -126,7 +127,7 @@ export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
   if (free(all) && (lead === 'cowl' || lead === 'hood') && all[`${lead}.y`] > Math.max(to[`${lead}.y`], boxOf(all, lead)[2]) + 0.05) return ['hood']
   if (free(all)) {
     const past = (k: string) => Math.abs((all[k] ?? 0) - (to[k] ?? 0)) > 3, side = REACH[lead ?? ''] && Math.hypot(all[`${lead}.x`] - to[`${lead}.x`], all[`${lead}.y`] - to[`${lead}.y`]) > 3
-    return side || Object.keys(to).some((k) => /\.(z|in|back|drop)$/.test(k) && past(k)) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && past('edge.y')) ? ['end'] : []
+    return side || Object.keys(to).some((k) => /\.(z|in)$/.test(k) && past(k)) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && past('edge.y')) ? ['end'] : []
   }
   for (const t of [0.01, 0.03, 0.1, 0.3, 1]) {
     const hit = stopsOf(tidy(Object.fromEntries(Object.keys(to).map((k) => [k, (s[k] ?? 0) + (to[k] - (s[k] ?? 0)) * t])), lead))
@@ -135,24 +136,18 @@ export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
   return []
 }
 
-/** The same car in the other size. Where it doesn't fit over the areas, it goes up and gets sharper, only as much as it needs. */
+/** The same car in the other size. Where it doesn't fit over the areas, it goes up, only as much as it needs. */
 export function changeSize(from: Shape, size: Size): Shape {
   const s = resize(from, size), safe = size === 'small' ? SMALL : BOXY
   const line = ['hoodFront', 'hood', 'cowl', 'glassEnd', 'trunk', 'tailTop'], roof = ['roofStart', 'roof', 'roofEnd'], up = (v: number, to: number, t: number) => v + (to - v) * t
-  // Often a flatter front or rear, seen from above, is enough.
-  for (let t = 0; t <= 1; t += 0.05) {
-    const q = tidy({ ...s, 'frontCorner.back': up(s['frontCorner.back'] ?? 0, 0, t), 'rearCorner.back': up(s['rearCorner.back'] ?? 0, 0, t) })
-    if (free(q)) return q
-  }
   for (let t = 0; t < 1; t += 0.05) {
-    // The roof and the round corners stay as they are, when the line of the hood and the trunk is enough.
+    // The roof stays as it is, when the line of the hood and the trunk is enough.
     const q: Record<string, number> = { ...s }
     for (const id of line) q[`${id}.y`] = up(s[`${id}.y`], safe[`${id}.y`], t)
     const first = tidy(q)
     if (free(first)) return first
     for (const id of roof) q[`${id}.y`] = up(s[`${id}.y`], Math.min(topOf(s), safe[`${id}.y`]), t)
-    for (const id of OUTLINE) if (q[`${id}.round`]) q[`${id}.round`] = up(q[`${id}.round`], 0, t)
-    for (const k of Object.keys(q)) if (/\.(z|back|drop|in)$/.test(k)) q[k] = up(q[k], safe[k] ?? 0, t)
+    for (const k of Object.keys(q)) if (/\.(z|in)$/.test(k)) q[k] = up(q[k], safe[k] ?? 0, t)
     const all = tidy(q)
     if (free(all)) return all
   }
