@@ -20,17 +20,16 @@ const grow = (l: readonly XY[], kind: 'side' | 'top' | 'ends') => l.map(([a, b])
 const starts = { boxy: BOXY, coupe: COUPE }
 /** The boxy car of each size, from the user's drawings. A car that nobody changed goes to the start of the other size. */
 const boxes = { small: SMALL, large: BOXY }
-const KIND = { corner: 'Corner: sharp or round', sharp: 'Corner: always sharp', line: 'Line: straight or curved' }
+const KIND = { corner: 'Corner: sharp or round', sharp: 'Corner: always sharp' }
 
 function Mark({ kind, r = 4.2, on }: { kind: Handle['kind']; r?: number; on?: boolean }) {
-  const look = { fill: on ? BLUE : kind === 'line' ? '#fff' : '#171717', stroke: on ? BLUE : kind === 'line' ? '#171717' : '#fff', strokeWidth: kind === 'line' ? 1.4 : 1 }
+  const look = { fill: on ? BLUE : '#171717', stroke: on ? BLUE : '#fff', strokeWidth: 1 }
   if (kind === 'sharp') return <rect x={-r * 0.9} y={-r * 0.9} width={r * 1.8} height={r * 1.8} {...look} />
-  if (kind === 'line') return <rect x={-r * 0.75} y={-r * 0.75} width={r * 1.5} height={r * 1.5} transform="rotate(45)" {...look} />
   return <circle r={r} {...look} />
 }
 
 function Row({ field, value, onChange }: { field: Field; value: number; onChange: (v: number) => void }) {
-  const step = field.step ?? 1, line = field.key.endsWith('.bow')
+  const step = field.step ?? 1
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-xs">
@@ -42,7 +41,7 @@ function Row({ field, value, onChange }: { field: Field; value: number; onChange
         </span>
       </div>
       <input id={field.key} type="range" className="w-full accent-neutral-900" min={field.min} max={field.max} step={step} value={value} onChange={(e) => onChange(+e.target.value)} />
-      {(line || field.key.endsWith('.round')) && <button type="button" disabled={value === 0} onClick={() => onChange(0)} className="text-xs text-blue-700 underline disabled:text-neutral-400 disabled:no-underline">{line ? 'Make it straight' : 'Make it sharp'}</button>}
+      {field.key.endsWith('.round') && <button type="button" disabled={value === 0} onClick={() => onChange(0)} className="text-xs text-blue-700 underline disabled:text-neutral-400 disabled:no-underline">Make it sharp</button>}
     </div>
   )
 }
@@ -84,12 +83,9 @@ export function NodeTest() {
     if (!d.moved) { d.moved = true; save('') }
     // Near the same level as another node, it snaps there: this is how you get perfectly straight lines.
     const marks: typeof snap = { view: d.view }
-    if (d.h.kind !== 'line') {
-      const others = HANDLES.filter((o) => o.id !== d.h.id && o.kind !== 'line' && o.at[d.view]).map((o) => o.at[d.view]!(d.from))
-      for (const i of [0, 1] as const) { const near = others.map((o) => o[i]).sort((a, b) => Math.abs(a - to[i]) - Math.abs(b - to[i]))[0]; if (near !== undefined && Math.abs(near - to[i]) < 3) { to[i] = near; marks[i ? 'y' : 'x'] = near } }
-    }
+    const others = HANDLES.filter((o) => o.id !== d.h.id && o.at[d.view]).map((o) => o.at[d.view]!(d.from))
+    for (const i of [0, 1] as const) { const near = others.map((o) => o[i]).sort((a, b) => Math.abs(a - to[i]) - Math.abs(b - to[i]))[0]; if (near !== undefined && Math.abs(near - to[i]) < 3) { to[i] = near; marks[i ? 'y' : 'x'] = near } }
     const next: Record<string, number> = d.h.move(d.from, d.view, to)
-    for (const k of Object.keys(next)) if (k.endsWith('.bow') && Math.abs(next[k]) < 2) next[k] = 0
     setSnap(marks.x !== undefined || marks.y !== undefined ? marks : null)
     // The car line stops at the areas. In the side view, the node slides along them.
     const ask: Shape = { ...d.from, ...Object.fromEntries(PUSHED.map((k) => [k, d.now[k]])), ...next }, held = `${d.h.id}.x` in next ? d.h.id : undefined
@@ -157,7 +153,7 @@ export function NodeTest() {
         </section>
         <section className="border-t border-neutral-200 pt-4">
           <h2 className="mb-2 font-medium">All nodes</h2>
-          {(['corner', 'sharp', 'line'] as const).map((kind) => (
+          {(['corner', 'sharp'] as const).map((kind) => (
             <div key={kind} className="mb-3">
               <h3 className="mb-1 flex items-center gap-2 text-xs text-neutral-600"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden><Mark kind={kind} /></svg>{KIND[kind]}</h3>
               <ul>

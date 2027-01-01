@@ -26,7 +26,7 @@ it.each(starts)('no slider can enter an area, an arch or leave the box: %s', (_,
   for (const f of HANDLES.flatMap((h) => h.fields)) for (const v of [f.min, f.max]) expect(stopsOf(reach(start, { ...start, [f.key]: v })), `${f.key} ${v}`).toEqual([])
 })
 it.each(starts)('no drag can enter an area, an arch or leave the box: %s', (_, start) => {
-  for (const h of HANDLES.filter((k) => k.at.side && k.kind !== 'line')) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400], [400, 100]] as XY[]) {
+  for (const h of HANDLES.filter((k) => k.at.side)) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400], [400, 100]] as XY[]) {
     const s = reach(start, { ...start, ...h.move(start, 'side', to) }, h.id)
     expect(stopsOf(s), `${h.id} ${to}`).toEqual([])
   }
@@ -130,4 +130,8 @@ it.each(starts)('in the other views, every node stays in its box, and the roof, 
 })
 it('the sliders of the width follow the size', () => {
   const f = HANDLES.find((h) => h.id === 'frontWheel')!.fields[0]; expect([SMALL, BOXY].map((s) => { const l = limitsOf(s, f); return [l.min, l.max] })).toEqual([[125, 150], [150, 175]])
+})
+it('no node curves a line: the sides of the body and of the cabin are always straight', () => {
+  for (const [n, s] of starts) for (const v of ['top', 'front', 'rear'] as const) for (const [k, l] of Object.entries(draw(s, v).outline.sides)) if (!k.includes('across')) expect(Math.max(...turns(l)), `${n} ${v} ${k}`).toBeLessThan(0.01)
+  expect(HANDLES.flatMap((h) => h.fields).some((f) => f.key.endsWith('.bow'))).toBe(false)
 })
