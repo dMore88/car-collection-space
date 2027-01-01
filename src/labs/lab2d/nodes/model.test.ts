@@ -61,6 +61,13 @@ it.each(starts)('the hood front takes the hood and the windshield base up, and l
 it.each(starts)('the hood never goes down to the windshield, for any drag: %s', (_, start) => {
   for (const h of OUTLINE) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400], [200, 150]] as XY[]) { const s = drive(start, [[h, ...to]]); expect(s['hood.y'], h).toBeGreaterThanOrEqual(s['hoodFront.y']); expect(s['cowl.y'], h).toBeGreaterThanOrEqual(s['hood.y']) }
 })
+it.each(starts)('every node moves alone in its box, except the hood: %s', (_, start) => {
+  const pushed: Record<string, string[]> = { hoodFront: ['hood', 'cowl'], hood: ['cowl'], cowl: ['hood'] }
+  for (const h of OUTLINE) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400]] as XY[]) {
+    const s = drive(start, [[h, ...to]])
+    for (const k of OUTLINE) if (k !== h && !pushed[h]?.includes(k)) expect([s[`${k}.x`], s[`${k}.y`]], `${h} moved ${k}`).toEqual([start[`${k}.x`], start[`${k}.y`]])
+  }
+})
 it.each(starts)('the longest car of each size: %s', (_, start) => {
   const { from, to, top } = SIZES[sizeOf(start)], s = drive(start, [['frontBumper', -50, 200], ['rearBumper', 900, 200], ['nose', -50, 200], ['hoodFront', -50, 400], ['frontChin', -50, 0], ['tailTop', 900, 400], ['rearChin', 900, 0], ['cowl', 250, 400], ['glassEnd', 590, 400], ['roofStart', 250, 400], ['roof', 400, 400], ['roofEnd', 900, 400], ['roofStart', 250, 400]])
   expect(long(s)).toBe(to - from); for (const k of ['roofStart', 'roof', 'roofEnd']) expect(s[`${k}.y`]).toBeGreaterThan(top - 1); expect(s['hoodFront.y']).toBe(187); expect(s['tailTop.y']).toBe(200); expect(stopsOf(s)).toEqual([])

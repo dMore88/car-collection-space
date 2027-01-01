@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
 import { AREA_NAMES, STOP_NAMES, WALL, areaPath, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, floorOf, limitsOf, resize, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
+import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, endsOf, floorOf, limitsOf, resize, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
 
 const BLUE = '#3b5bdb'
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
@@ -116,7 +116,7 @@ export function NodeTest() {
     try { await navigator.clipboard.writeText(text); setCopied('Copied. Paste it in the chat.') } catch { setCopied('The browser blocked the copy. Select the text below.') }
   }
   const button = 'rounded border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40'
-  const size = [shape['rearBumper.x'] - Math.min(shape['frontBumper.x'], shape['frontChin.x']), Math.max(...drawn.side.outline.line.map((q) => q[1])), 2 * Math.max(shape['frontWheel.z'], shape['rearWheel.z'])].map(Math.round)
+  const size = [endsOf(shape)[1] - endsOf(shape)[0], Math.max(...drawn.side.outline.line.map((q) => q[1])), 2 * Math.max(shape['frontWheel.z'], shape['rearWheel.z'])].map(Math.round)
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[300px_1fr] text-sm">
