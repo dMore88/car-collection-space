@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { WALL, WINDOW, changeSize, reach, smallest, stoppedBy, stopsOf } from './areas'
+import { areaEnd, areaTop, WALL, WINDOW, changeSize, reach, smallest, stoppedBy, stopsOf } from './areas'
 import { BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SIZES, SMALL, WINDOW_FIELDS, boxOf, draw, floorOf, join, limitsOf, maxWide, roomOf, sizeOf, tidy, topOf, type Shape, type XY } from './model'
 const turns = (l: XY[]) => { const q = l.filter((a, i) => !i || Math.hypot(a[0] - l[i - 1][0], a[1] - l[i - 1][1]) > 0.02); let [m, n] = [0, 0]; for (let i = 1; i < q.length - 1; i++) { const u = [q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]], v = [q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]]; const t = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; if (t > 0) m += t; else n -= t } return [m, n] }
 const fields = [...HANDLES.flatMap((h) => h.fields), ...WINDOW_FIELDS]
@@ -134,4 +134,10 @@ it('the sliders of the width follow the size', () => {
 it('no node curves a line: the sides of the body and of the cabin are always straight', () => {
   for (const [n, s] of starts) for (const v of ['top', 'front', 'rear'] as const) for (const [k, l] of Object.entries(draw(s, v).outline.sides)) if (!k.includes('across')) expect(Math.max(...turns(l)), `${n} ${v} ${k}`).toBeLessThan(0.01)
   expect(HANDLES.flatMap((h) => h.fields).some((f) => f.key.endsWith('.bow'))).toBe(false)
+})
+it.each(starts)('from above, the areas are as wide as the cockpit next to it and narrow at the bumpers, and they stand inside the body in every view: %s', (_, start) => {
+  const [motor, cockpit, trunk] = smallest(start), w = (a: typeof motor) => areaTop(start, a).filter((q) => q[1] > 0).map((q) => q[1] / 50)
+  expect([w(motor), w(cockpit), w(trunk)]).toEqual(sizeOf(start) === 'small' ? [[1.2, 1.8, 2], [2, 2], [2, 1.8, 1.2]] : [[1.4, 2.2, 2.5], [2.5, 2.5], [2.5, 2.2, 1.4]])
+  const inside = (l: readonly XY[], [x, y]: XY) => l.reduce((c, a, i) => { const b = l[(i + 1) % l.length]; return (a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0] ? !c : c }, false)
+  for (const [v, a, l] of [...[motor, cockpit, trunk].map((q) => ['top', q, areaTop(start, q)] as const), ...([['front', motor], ['front', cockpit], ['rear', cockpit], ['rear', trunk]] as const).map(([v, q]) => [v, q, areaEnd(start, q)] as const)]) for (const q of l) expect(inside(draw(start, v).outline.line, [q[0], q[1] + (v === 'top' ? 0 : 0.5)]), `${a.id} ${v} ${q}`).toBe(true)
 })

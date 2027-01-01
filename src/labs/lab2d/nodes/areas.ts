@@ -28,24 +28,35 @@ export const smallest = (s: Shape): Area[] => {
     area('trunk', [[r, 137], [r + t, 129]], r, r + t - 10),
   ]
 }
-/** Half widths of the areas. The cockpit is narrower at the top, like the people in it. */
-const HALF = { small: { motor: 70, cockpit: 90, trunk: 70, roof: 40 }, large: { motor: 80, cockpit: 100, trunk: 70, roof: 45 } } as const
+/** Half widths of the areas. All three are equally wide next to the cockpit. The motor and the trunk get narrower to the bumpers, with cut corners. The cockpit is narrower at the top, like the people in it. */
+const HALF = { small: { wide: 100, corner: 90, end: 60, roof: 40 }, large: { wide: 125, corner: 110, end: 70, roof: 45 } } as const
+/** The length of a cut corner: a quarter of a wheel. */
+const CUT = 25
+const mirror = (l: XY[], across: 0 | 1): XY[] => [...l, ...[...l].reverse().map(([a, b]): XY => (across ? [a, -b] : [-a, b]))]
+/** One side of an area from above, from front to rear. */
+const sideTop = (s: Shape, a: Area): XY[] => {
+  const h = HALF[sizeOf(s)], x = a.top.map((q) => q[0]), [f, r] = [Math.min(...x), Math.max(...x)]
+  if (a.id === 'cockpit') return [[f, h.wide], [r, h.wide]]
+  return a.id === 'motor' ? [[f, h.end], [f + CUT, h.corner], [r, h.wide]] : [[f, h.wide], [r - CUT, h.corner], [r, h.end]]
+}
 /** An area from above. */
-export const areaTop = (s: Shape, a: Area): XY[] => { const h = HALF[sizeOf(s)][a.id], x = a.top.map((q) => q[0]), [f, r] = [Math.min(...x), Math.max(...x)]; return [[f, -h], [f, h], [r, h], [r, -h]] }
+export const areaTop = (s: Shape, a: Area): XY[] => mirror(sideTop(s, a), 1)
 /** An area from the front or from the rear. */
 export const areaEnd = (s: Shape, a: Area): XY[] => {
-  const h = HALF[sizeOf(s)], w = h[a.id], top = Math.max(...a.top.map((q) => q[1]))
-  return a.id === 'cockpit' ? [[w, FLOOR], [w, a.top[0][1]], [h.roof, top], [-h.roof, top], [-w, a.top[0][1]], [-w, FLOOR]] : [[w, FLOOR], [w, top], [-w, top], [-w, FLOOR]]
+  const h = HALF[sizeOf(s)], top = Math.max(...a.top.map((q) => q[1])), people = a.id === 'cockpit'
+  return mirror([[h.wide, FLOOR], [h.wide, people ? a.top[0][1] : top - CUT], [people ? h.roof : h.end, top]], 0)
 }
 export const areaPath = (a: Area): XY[] => [a.foot[0], ...a.top, a.foot[1], a.foot[0]]
 
+// This runs thousands of times in one drag, so it makes no arrays and takes one root only, at the end.
 const away = (l: readonly XY[], [x, y]: XY) => {
   let best = Infinity
   for (let i = 1; i < l.length; i++) {
-    const [a, b] = [l[i - 1], l[i]], [dx, dy] = [b[0] - a[0], b[1] - a[1]], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1)
-    best = Math.min(best, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t))
+    const a = l[i - 1], b = l[i], dx = b[0] - a[0], dy = b[1] - a[1], px = x - a[0], py = y - a[1]
+    const t = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy || 1))), ex = px - dx * t, ey = py - dy * t, far = ex * ex + ey * ey
+    if (far < best) best = far
   }
-  return best
+  return Math.sqrt(best)
 }
 const inside = (l: readonly XY[], [x, y]: XY) => {
   let is = false
@@ -67,8 +78,8 @@ export function stopsOf(s: Shape): Stop[] {
   const above = topOutline(s).line, front = frontOutline(s).line
   for (const a of smallest(s)) {
     // Both sides are equal, so one side is enough.
-    const [, q, r] = areaTop(s, a), end = areaEnd(s, a)
-    const out2 = along([[q[0], 0], q, r, [r[0], 0]], 30).some((p) => near(above, above, p, GAP.area)) || (a.id === 'cockpit' && along([end[1], end[2], [0, end[2][1]]], 15).some((p) => near(front, front, p, GAP.area)))
+    const half = sideTop(s, a), end = areaEnd(s, a)
+    const out2 = along([[half[0][0], 0], ...half, [half[half.length - 1][0], 0]], 30).some((p) => near(above, above, p, GAP.area)) || (a.id === 'cockpit' && along([end[1], end[2], [0, end[2][1]]], 15).some((p) => near(front, front, p, GAP.area)))
     if (out2 && !out.includes(a.id)) out.push(a.id)
   }
   if ([s['wheel.front'], s['wheel.rear']].some((x) => away(line, [x, WHEEL.r]) < WHEEL.arch + GAP.arch)) out.push('wheel')
