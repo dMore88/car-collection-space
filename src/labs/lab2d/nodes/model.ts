@@ -10,19 +10,19 @@ export const WHEEL = { r: 50, arch: 60 } as const
 export const FLOOR = 35
 /** Half of a wheel opening, on the floor. */
 export const ARCH_FOOT = Math.sqrt(WHEEL.arch ** 2 - (WHEEL.r - FLOOR) ** 2)
-/** The two car sizes. The size locks the wheels, and with them the motor, the trunk and every box. `from` and `to` are the ends of the longest car, `top` its tallest roof. */
-export const SIZES = { small: { front: 180, rear: 500, from: 84, to: 645, top: 224 }, large: { front: 120, rear: 575, from: 0, to: 800, top: 285 } } as const
+/** The two car sizes. The size locks the wheels, and with them the motor, the trunk and every box. `from` and `to` are the ends of the longest car, `top` its tallest roof. `low` is how low each part of the line can go, over the areas. */
+export const SIZES = { small: { front: 180, rear: 500, from: 84, to: 645, top: 224, low: { cowl: 147, roofStart: 197, roof: 197, roofEnd: 176, glassEnd: 152, trunk: 152, tailTop: 158 } }, large: { front: 120, rear: 575, from: 0, to: 800, top: 285, low: { cowl: 157, roofStart: 204, roof: 214, roofEnd: 208, glassEnd: 174, trunk: 169, tailTop: 166 } } } as const
 export type Size = keyof typeof SIZES
 export const sizeOf = (s: Shape): Size => (s['wheel.rear'] === SIZES.small.rear ? 'small' : 'large')
 /** The floor bends where the motor and the trunk end, so a chin goes up and they stay still. */
 const BEND = { front: -72, rear: 111 } as const
 type Reach = readonly [number, number, number, number]
-function boxesOf({ front, rear, from, to, top }: (typeof SIZES)[Size]): Record<string, Reach> {
+function boxesOf({ front, rear, from, to, top, low }: (typeof SIZES)[Size]): Record<string, Reach> {
   const [a, b] = [front - 72, rear + 121]
   return {
-    frontChin: [from, a, FLOOR, 75], frontBumper: [from, a, 75, 107], nose: [from, a, 107, 127], hoodFront: [from, a, 127, 187], hood: [a, 250, 147, 187], cowl: [200, 250, 147, 187],
-    roofStart: [250, 330, 197, top], roof: [330, 420, 197, top], roofEnd: [420, rear + 1, 176, top], glassEnd: [rear, rear + 80, 152, 200], trunk: [rear + 80, b, 152, 200],
-    tailTop: [b, to, 158, 200], tailCut: [b, to, 130, 158], rearBumper: [b, to, 61, 130], rearChin: [b, to, FLOOR, 61],
+    frontChin: [from, a, FLOOR, 75], frontBumper: [from, a, 75, 107], nose: [from, a, 107, 127], hoodFront: [from, a, 127, 187], hood: [a, 250, 147, 187], cowl: [200, 250, low.cowl, 187],
+    roofStart: [250, 330, low.roofStart, top], roof: [330, 420, low.roof, top], roofEnd: [420, rear + 1, low.roofEnd, top], glassEnd: [rear, rear + 80, low.glassEnd, 200], trunk: [rear + 80, b, low.trunk, 200],
+    tailTop: [b, to, low.tailTop, 200], tailCut: [b, to, 130, low.tailTop], rearBumper: [b, to, 61, 130], rearChin: [b, to, FLOOR, 61],
   }
 }
 const BOXES = { small: boxesOf(SIZES.small), large: boxesOf(SIZES.large) }
@@ -115,11 +115,11 @@ const back = (k: string) => (k === 'roofEnd' || k === 'glassEnd' || k === 'tailT
 
 export const BOXY: Shape = {
   'wheel.front': SIZES.large.front, 'wheel.rear': SIZES.large.rear,
-  'frontChin.x': 19, 'frontChin.y': 35, 'frontBumper.x': 19, 'frontBumper.y': 95.2, 'nose.x': 19, 'nose.y': 117, 'hoodFront.x': 19, 'hoodFront.y': 160, 'hood.x': 150, 'hood.y': 160, 'cowl.x': 250, 'cowl.y': 160, 'roofStart.x': 250, 'roofStart.y': 221,
-  'roof.x': 375, 'roof.y': 221, 'roofEnd.x': 576, 'roofEnd.y': 221, 'glassEnd.x': 576, 'glassEnd.y': 160, 'trunk.x': 675, 'trunk.y': 160, 'tailTop.x': 719, 'tailTop.y': 160, 'tailCut.x': 719, 'tailCut.y': 135, 'rearBumper.x': 719, 'rearBumper.y': 95.2, 'rearChin.x': 719, 'rearChin.y': 35,
+  'frontChin.x': 19, 'frontChin.y': 35, 'frontBumper.x': 19, 'frontBumper.y': 95.2, 'nose.x': 19, 'nose.y': 117, 'hoodFront.x': 19, 'hoodFront.y': 176, 'hood.x': 150, 'hood.y': 176, 'cowl.x': 250, 'cowl.y': 176, 'roofStart.x': 250, 'roofStart.y': 226,
+  'roof.x': 375, 'roof.y': 226, 'roofEnd.x': 576, 'roofEnd.y': 226, 'glassEnd.x': 576, 'glassEnd.y': 176, 'trunk.x': 675, 'trunk.y': 176, 'tailTop.x': 719, 'tailTop.y': 176, 'tailCut.x': 719, 'tailCut.y': 135, 'rearBumper.x': 719, 'rearBumper.y': 95.2, 'rearChin.x': 719, 'rearChin.y': 35,
   'hoodFront.z': 126.9, 'cowl.z': 120.3, 'roofStart.z': 120.3, 'roofEnd.z': 120.3, 'glassEnd.z': 120.3, 'tailTop.z': 126.9,
   'frontCorner.z': 144.4, 'frontWheel.z': 144.4, 'rearWheel.z': 144.4, 'rearCorner.z': 144.4,
-  'shoulder.y': 160, 'shoulder.in': 0, 'edge.y': 100.7, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
+  'shoulder.y': 176, 'shoulder.in': 0, 'edge.y': 100.7, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
 }
 export const COUPE: Shape = {
   ...BOXY,

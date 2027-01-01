@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
-import { AREA_NAMES, STOP_NAMES, WALL, areaPath, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, endsOf, floorOf, limitsOf, resize, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
+import { AREA_NAMES, STOP_NAMES, WALL, areaPath, changeSize, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
+import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, endsOf, floorOf, limitsOf, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
 
 const BLUE = '#3b5bdb'
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
@@ -64,8 +64,8 @@ export function NodeTest() {
   const save = (run: string) => { if (run !== last.current || !run) setPast((p) => [...p.slice(-60), shape]); last.current = run }
   const set = (key: string, v: number) => { save(key); const to = { ...shape, [key]: v }, next = reach(shape, to); setStops(stoppedBy(next, to)); setShape(next) }
   const undo = () => { last.current = ''; setStops([]); setPast((p) => { if (p.length) setShape(p[p.length - 1]); return p.slice(0, -1) }) }
-  const start = (id: keyof typeof starts) => { save(''); setStops([]); setShape(resize(starts[id], sizeOf(shape))); setPicked(null) }
-  const setSize = (size: Size) => { save(''); setStops([]); setShape(resize(shape, size)) }
+  const start = (id: keyof typeof starts) => { save(''); setStops([]); setShape(changeSize(starts[id], sizeOf(shape))); setPicked(null) }
+  const setSize = (size: Size) => { save(''); setStops([]); setShape(changeSize(shape, size)) }
   const where = (view: ViewId, e: PointerEvent): XY => { const m = groups.current[view]!.getScreenCTM()!.inverse(), q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [q.x, -q.y] }
 
   const down = (h: Handle, view: ViewId) => (e: PointerEvent<SVGGElement>) => {
