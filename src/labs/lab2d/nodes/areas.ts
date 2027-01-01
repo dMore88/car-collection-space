@@ -1,5 +1,5 @@
 // The three areas inside the car: motor, cockpit and trunk. They never change their shape. The wheels hold them, and the car can't be smaller than them.
-import { BOX, BOXY, FLOOR, OUTLINE, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, outlineOf, resize, sizeOf, tidy, topOf, type Shape, type Size, type XY } from './model'
+import { BOX, BOXY, FLOOR, OUTLINE, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outlineOf, resize, sizeOf, tidy, topOf, topOutline, type Shape, type Size, type XY } from './model'
 
 /** The windshield line. The motor ends here, and the cockpit starts 10 px behind it. */
 export const WALL = 250
@@ -28,6 +28,15 @@ export const smallest = (s: Shape): Area[] => {
     area('trunk', [[r, 137], [r + t, 129]], r, r + t - 10),
   ]
 }
+/** Half widths of the areas. The cockpit is narrower at the top, like the people in it. */
+const HALF = { small: { motor: 70, cockpit: 90, trunk: 70, roof: 40 }, large: { motor: 80, cockpit: 100, trunk: 70, roof: 45 } } as const
+/** An area from above. */
+export const areaTop = (s: Shape, a: Area): XY[] => { const h = HALF[sizeOf(s)][a.id], x = a.top.map((q) => q[0]), [f, r] = [Math.min(...x), Math.max(...x)]; return [[f, -h], [f, h], [r, h], [r, -h]] }
+/** An area from the front or from the rear. */
+export const areaEnd = (s: Shape, a: Area): XY[] => {
+  const h = HALF[sizeOf(s)], w = h[a.id], top = Math.max(...a.top.map((q) => q[1]))
+  return a.id === 'cockpit' ? [[w, FLOOR], [w, a.top[0][1]], [h.roof, top], [-h.roof, top], [-w, a.top[0][1]], [-w, FLOOR]] : [[w, FLOOR], [w, top], [-w, top], [-w, FLOOR]]
+}
 export const areaPath = (a: Area): XY[] => [a.foot[0], ...a.top, a.foot[1], a.foot[0]]
 
 const away = (l: readonly XY[], [x, y]: XY) => {
@@ -54,6 +63,14 @@ const rim = (a: Area) => along([[a.foot[0][0], FLOOR + 3], ...a.top, [a.foot[1][
 /** What this car line runs into: the smallest areas, the wheel arches, the 800 x 400 box and the tallest roof. */
 export function stopsOf(s: Shape): Stop[] {
   const { line } = outlineOf(s), body = bodyOf(s, line), out: Stop[] = smallest(s).filter((a) => rim(a).some((q) => near(line, body, q, GAP.area))).map((a) => a.id)
+  // From above, every area stands inside the body. From the front, the cockpit stands inside the cabin.
+  const above = topOutline(s).line, front = frontOutline(s).line
+  for (const a of smallest(s)) {
+    // Both sides are equal, so one side is enough.
+    const [, q, r] = areaTop(s, a), end = areaEnd(s, a)
+    const out2 = along([[q[0], 0], q, r, [r[0], 0]], 30).some((p) => near(above, above, p, GAP.area)) || (a.id === 'cockpit' && along([end[1], end[2], [0, end[2][1]]], 15).some((p) => near(front, front, p, GAP.area)))
+    if (out2 && !out.includes(a.id)) out.push(a.id)
+  }
   if ([s['wheel.front'], s['wheel.rear']].some((x) => away(line, [x, WHEEL.r]) < WHEEL.arch + GAP.arch)) out.push('wheel')
   if (line.some(([x, y]) => x < -0.05 || x > BOX.long + 0.05 || y > BOX.high + 0.05)) out.push('box')
   if (Math.max(s['roofStart.y'], s['roof.y'], s['roofEnd.y']) > topOf(s) + 0.05) out.push('tall')
@@ -76,7 +93,7 @@ function until(from: Shape, to: Shape, held?: string): Shape {
   }
   return best
 }
-const heldIn = (from: Shape, to: Shape) => Object.keys(to).find((k) => REACH[k.split('.')[0]] && /\.[xy]$/.test(k) && to[k] !== from[k])?.split('.')[0]
+const heldIn = (from: Shape, to: Shape) => { const k = Object.keys(to).filter((q) => to[q] !== (from[q] ?? 0)); return (k.find((q) => REACH[q.split('.')[0]] && /\.[xy]$/.test(q)) ?? k[0])?.split('.')[0] }
 /** The closest car to the one you ask for. `held` is a node in the hand: it keeps following the hand along the limit. */
 export function reach(from: Shape, ask: Shape, held?: string): Shape {
   const to = { ...from, ...ask }
@@ -96,7 +113,10 @@ export function reach(from: Shape, ask: Shape, held?: string): Shape {
 export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
   const lead = held ?? heldIn(s, to), all = tidy(to, lead)
   if (free(all) && (lead === 'cowl' || lead === 'hood') && all[`${lead}.y`] > Math.max(to[`${lead}.y`], boxOf(all, lead)[2]) + 0.05) return ['hood']
-  if (free(all)) return lead && Math.hypot(all[`${lead}.x`] - to[`${lead}.x`], all[`${lead}.y`] - to[`${lead}.y`]) > 3 ? ['end'] : []
+  if (free(all)) {
+    const past = (k: string) => Math.abs((all[k] ?? 0) - (to[k] ?? 0)) > 3, side = REACH[lead ?? ''] && Math.hypot(all[`${lead}.x`] - to[`${lead}.x`], all[`${lead}.y`] - to[`${lead}.y`]) > 3
+    return side || Object.keys(to).some((k) => /\.(z|in|back|drop|bow)$/.test(k) && past(k)) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && past('edge.y')) ? ['end'] : []
+  }
   for (const t of [0.01, 0.03, 0.1, 0.3, 1]) {
     const hit = stopsOf(tidy(Object.fromEntries(Object.keys(to).map((k) => [k, (s[k] ?? 0) + (to[k] - (s[k] ?? 0)) * t])), lead))
     if (hit.length) return hit
@@ -108,6 +128,11 @@ export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
 export function changeSize(from: Shape, size: Size): Shape {
   const s = resize(from, size), safe = size === 'small' ? SMALL : BOXY
   const line = ['hoodFront', 'hood', 'cowl', 'glassEnd', 'trunk', 'tailTop'], roof = ['roofStart', 'roof', 'roofEnd'], up = (v: number, to: number, t: number) => v + (to - v) * t
+  // Often a flatter front or rear, seen from above, is enough.
+  for (let t = 0; t <= 1; t += 0.05) {
+    const q = tidy({ ...s, 'frontCorner.back': up(s['frontCorner.back'] ?? 0, 0, t), 'rearCorner.back': up(s['rearCorner.back'] ?? 0, 0, t) })
+    if (free(q)) return q
+  }
   for (let t = 0; t < 1; t += 0.05) {
     // The roof and the round corners stay as they are, when the line of the hood and the trunk is enough.
     const q: Record<string, number> = { ...s }
@@ -116,6 +141,7 @@ export function changeSize(from: Shape, size: Size): Shape {
     if (free(first)) return first
     for (const id of roof) q[`${id}.y`] = up(s[`${id}.y`], Math.min(topOf(s), safe[`${id}.y`]), t)
     for (const id of OUTLINE) if (q[`${id}.round`]) q[`${id}.round`] = up(q[`${id}.round`], 0, t)
+    for (const k of Object.keys(q)) if (/\.(z|back|drop|bow|in)$/.test(k)) q[k] = up(q[k], safe[k] ?? 0, t)
     const all = tidy(q)
     if (free(all)) return all
   }

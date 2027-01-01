@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
-import { AREA_NAMES, STOP_NAMES, WALL, areaPath, changeSize, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, endsOf, floorOf, limitsOf, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
+import { AREA_NAMES, STOP_NAMES, WALL, areaEnd, areaPath, areaTop, changeSize, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
+import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, endsOf, floorOf, limitsOf, maxWide, roomOf, sizeOf, widthsOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
 
 const BLUE = '#3b5bdb'
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
@@ -194,10 +194,10 @@ export function NodeTest() {
             const tag = label?.at[id]?.(shape)
             return (
               <g key={id} transform={`translate(${x} ${y})`} ref={(el) => { groups.current[id] = el }}>
-                <text x={id === 'side' || flat ? 0 : -170} y={id === 'side' ? -408 : flat ? -180 : -300} fontSize="13" fill="#525252">{title}</text>
+                <text x={id === 'side' || flat ? 0 : -170} y={id === 'side' ? -408 : flat ? -184 : -300} fontSize="13" fill="#525252">{title}</text>
                 {!flat && <line x1={id === 'side' ? 0 : -180} x2={id === 'side' ? BOX.long : 180} stroke="#a3a3a3" />}
                 {flat && <line x1={0} x2={BOX.long} stroke="#d4d4d4" strokeDasharray="8 4 2 4" />}
-                {(id === 'front' || id === 'rear') && [-1, 1].map((m) => <rect key={m} x={m * 118 - 15} y={-100} width={30} height={100} rx={5} fill="#fff" stroke="#525252" />)}
+                {(id === 'front' || id === 'rear') && [-1, 1].map((m) => <rect key={m} x={m * (maxWide(shape) - 32) - 15} y={-100} width={30} height={100} rx={5} fill="#fff" stroke="#525252" />)}
                 <path d={path(id === 'side' ? [...d.outline.line, ...floorOf(shape)] : d.outline.line) + 'Z'} fill="#fff" />
                 {d.glass.map((l, i) => <path key={i} d={path(l) + 'Z'} fill="#ececec" stroke="#171717" strokeWidth="1.1" strokeLinejoin="round" />)}
                 {d.lines.map((l, i) => <path key={i} d={path(l.d)} fill="none" stroke={l.thin ? '#8a8a8a' : '#171717'} strokeWidth={l.thin ? 0.8 : 1.1} strokeLinejoin="round" />)}
@@ -212,6 +212,13 @@ export function NodeTest() {
                     {least.map((a) => <text key={a.id} x={a.foot[0][0] + 9} y={-a.foot[0][1] - 9} fontSize="12" fill="#171717">{AREA_NAMES[a.id]}</text>)}
                   </g>
                 )}
+                {id !== 'side' && show.areas && (
+                  <g pointerEvents="none">
+                    {[...new Set([0, ...widthsOf(shape).flatMap((w) => [w, -w])])].map((w) => <line key={w} {...(flat ? { x1: 0, x2: BOX.long, y1: w, y2: w } : { x1: w, x2: w, y1: -275, y2: 0 })} stroke="#e03131" strokeWidth="0.6" strokeDasharray="4 4" />)}
+                    {least.filter((a) => flat || a.id === 'cockpit' || a.id === (id === 'front' ? 'motor' : 'trunk')).map((a) => <path key={a.id} d={path(flat ? areaTop(shape, a) : areaEnd(shape, a)) + 'Z'} fill={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} fillOpacity={stops.includes(a.id) ? 0.4 : 0.22} stroke={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} strokeWidth="1" />)}
+                  </g>
+                )}
+                {id !== 'side' && show.rooms && <g pointerEvents="none">{HANDLES.map((h) => { const l = roomOf(shape, h, id), on = h.id === picked?.id; return l && <path key={h.id} d={path(l) + 'Z'} fill="#8a5a13" fillOpacity={on ? 0.4 : 0.14} stroke="#8a5a13" strokeOpacity={on ? 1 : 0.5} strokeWidth="0.8" /> })}</g>}
                 {id === 'side' && show.rooms && <g pointerEvents="none">{OUTLINE.map((k) => { const [a, b, c, e] = boxOf(shape, k), on = k === picked?.id; return <rect key={k} x={a} y={-e} width={b - a} height={e - c} fill="#8a5a13" fillOpacity={on ? 0.4 : 0.14} stroke="#8a5a13" strokeOpacity={on ? 1 : 0.5} strokeWidth="0.8" /> })}</g>}
                 <g fill="none" stroke={BLUE} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
                   {parts(lit).map((l, i) => <path key={i} d={path(l)} />)}
