@@ -107,12 +107,17 @@ export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
 /** The same car in the other size. Where it doesn't fit over the areas, it goes up and gets sharper, only as much as it needs. */
 export function changeSize(from: Shape, size: Size): Shape {
   const s = resize(from, size), safe = size === 'small' ? SMALL : BOXY
+  const line = ['hoodFront', 'hood', 'cowl', 'glassEnd', 'trunk', 'tailTop'], roof = ['roofStart', 'roof', 'roofEnd'], up = (v: number, to: number, t: number) => v + (to - v) * t
   for (let t = 0; t < 1; t += 0.05) {
-    const q: Record<string, number> = { ...s }, up = (v: number, to: number) => v + (to - v) * t
-    for (const id of ['hoodFront', 'hood', 'cowl', 'roofStart', 'roof', 'roofEnd', 'glassEnd', 'trunk', 'tailTop']) q[`${id}.y`] = up(s[`${id}.y`], id.startsWith('roof') ? Math.min(topOf(s), safe[`${id}.y`]) : safe[`${id}.y`])
-    for (const id of OUTLINE) if (q[`${id}.round`]) q[`${id}.round`] = up(q[`${id}.round`], 0)
-    const fit = tidy(q)
-    if (free(fit)) return fit
+    // The roof and the round corners stay as they are, when the line of the hood and the trunk is enough.
+    const q: Record<string, number> = { ...s }
+    for (const id of line) q[`${id}.y`] = up(s[`${id}.y`], safe[`${id}.y`], t)
+    const first = tidy(q)
+    if (free(first)) return first
+    for (const id of roof) q[`${id}.y`] = up(s[`${id}.y`], Math.min(topOf(s), safe[`${id}.y`]), t)
+    for (const id of OUTLINE) if (q[`${id}.round`]) q[`${id}.round`] = up(q[`${id}.round`], 0, t)
+    const all = tidy(q)
+    if (free(all)) return all
   }
   return safe
 }

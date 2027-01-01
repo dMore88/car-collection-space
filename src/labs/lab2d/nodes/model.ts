@@ -10,16 +10,16 @@ export const WHEEL = { r: 50, arch: 60 } as const
 export const FLOOR = 35
 /** Half of a wheel opening, on the floor. */
 export const ARCH_FOOT = Math.sqrt(WHEEL.arch ** 2 - (WHEEL.r - FLOOR) ** 2)
-/** The two car sizes. The size locks the wheels, and with them the motor, the trunk and every box. `from` and `to` are the ends of the longest car, `top` its tallest roof. `low` is how low each part of the line can go, over the areas, and `high` how high the hood and the trunk can go. `chin` is the top of the front chin, `trunk` the length of the trunk. The small car is 5.5 wheels long, and the large one 8. */
-export const SIZES = { small: { front: 180, rear: 500, from: 84, to: 634, top: 220, chin: 65, trunk: 109, high: { hood: 172, trunk: 182 }, low: { cowl: 147, roofStart: 197, roof: 197, roofEnd: 176, glassEnd: 152, trunk: 152, tailTop: 158 } }, large: { front: 120, rear: 575, from: 0, to: 800, top: 285, chin: 75, trunk: 119, high: { hood: 187, trunk: 200 }, low: { cowl: 157, roofStart: 204, roof: 214, roofEnd: 208, glassEnd: 174, trunk: 169, tailTop: 166 } } } as const
+/** The two car sizes. The size locks the wheels, and with them the motor, the trunk and every box. `from` and `to` are the ends of the longest car, `top` its tallest roof. `low` is how low each part of the line can go, over the areas, and `high` how high the hood and the trunk can go. `chin` is the top of the front chin, `trunk` the length of the trunk. `roof` is where the box of the middle roof node starts and ends. The cabin, from the windshield line to the rear wheel, is 2.5 wheels in the small car and 3.5 in the large one. The small car is 5.5 wheels long, and the large one 8. */
+export const SIZES = { small: { front: 180, rear: 500, from: 84, to: 634, top: 220, chin: 65, roof: [330, 420], trunk: 109, high: { hood: 172, trunk: 182 }, low: { cowl: 147, roofStart: 197, roof: 197, roofEnd: 176, glassEnd: 152, trunk: 152, tailTop: 158 } }, large: { front: 120, rear: 600, from: 0, to: 800, top: 260, chin: 75, roof: [350, 425], trunk: 109, high: { hood: 177, trunk: 194 }, low: { cowl: 157, roofStart: 204, roof: 214, roofEnd: 194, glassEnd: 174, trunk: 169, tailTop: 166 } } } as const
 export type Size = keyof typeof SIZES
 export const sizeOf = (s: Shape): Size => (s['wheel.rear'] === SIZES.small.rear ? 'small' : 'large')
 type Reach = readonly [number, number, number, number]
-function boxesOf({ front, rear, from, to, top, low, high, chin, trunk }: (typeof SIZES)[Size]): Record<string, Reach> {
+function boxesOf({ front, rear, from, to, top, low, high, chin, roof, trunk }: (typeof SIZES)[Size]): Record<string, Reach> {
   const [a, b] = [front - 72, rear + trunk + 2]
   return {
     frontChin: [from, a, FLOOR, chin], frontBumper: [from, a, chin, 107], nose: [from, a, 107, 127], hoodFront: [from, a, 127, high.hood], hood: [a, 250, 147, high.hood], cowl: [200, 250, low.cowl, high.hood],
-    roofStart: [250, 330, low.roofStart, top], roof: [330, 420, low.roof, top], roofEnd: [420, rear + 1, low.roofEnd, top], glassEnd: [rear, rear + 80, low.glassEnd, high.trunk], trunk: [rear + 80, b, low.trunk, high.trunk],
+    roofStart: [250, roof[0], low.roofStart, top], roof: [roof[0], roof[1], low.roof, top], roofEnd: [roof[1], rear + 1, low.roofEnd, top], glassEnd: [rear, rear + 80, low.glassEnd, high.trunk], trunk: [rear + 80, b, low.trunk, high.trunk],
     tailTop: [b, to, low.tailTop, high.trunk], tailCut: [b, to, 130, low.tailTop], rearBumper: [b, to, 61, 130], rearChin: [b, to, FLOOR, 61],
   }
 }
@@ -111,10 +111,11 @@ const OUTLINE_LINES = ['chinLine', 'noseLow', 'noseHigh', 'hoodLow', 'hoodHigh',
 export const ACROSS = ['hoodFront', 'cowl', 'roofStart', 'roofEnd', 'glassEnd', 'tailTop'] as const
 const back = (k: string) => (k === 'roofEnd' || k === 'glassEnd' || k === 'tailTop' ? -1 : 1)
 
+/** The large car from the user's drawing. */
 export const BOXY: Shape = {
   'wheel.front': SIZES.large.front, 'wheel.rear': SIZES.large.rear,
-  'frontChin.x': 19, 'frontChin.y': 35, 'frontBumper.x': 19, 'frontBumper.y': 95.2, 'nose.x': 19, 'nose.y': 117, 'hoodFront.x': 19, 'hoodFront.y': 176, 'hood.x': 150, 'hood.y': 176, 'cowl.x': 250, 'cowl.y': 176, 'roofStart.x': 250, 'roofStart.y': 226,
-  'roof.x': 375, 'roof.y': 226, 'roofEnd.x': 576, 'roofEnd.y': 226, 'glassEnd.x': 576, 'glassEnd.y': 176, 'trunk.x': 675, 'trunk.y': 176, 'tailTop.x': 719, 'tailTop.y': 176, 'tailCut.x': 719, 'tailCut.y': 135, 'rearBumper.x': 719, 'rearBumper.y': 95.2, 'rearChin.x': 719, 'rearChin.y': 35,
+  'frontChin.x': 19, 'frontChin.y': 35, 'frontBumper.x': 19, 'frontBumper.y': 95.2, 'nose.x': 19, 'nose.y': 117, 'hoodFront.x': 35, 'hoodFront.y': 147, 'hood.x': 150, 'hood.y': 176, 'cowl.x': 250, 'cowl.y': 176, 'roofStart.x': 346, 'roofStart.y': 256,
+  'roof.x': 422, 'roof.y': 260, 'roofEnd.x': 552, 'roofEnd.y': 238, 'glassEnd.x': 600, 'glassEnd.y': 179.5, 'trunk.x': 680, 'trunk.y': 176, 'tailTop.x': 719, 'tailTop.y': 176, 'tailCut.x': 719, 'tailCut.y': 135, 'rearBumper.x': 719, 'rearBumper.y': 95.2, 'rearChin.x': 719, 'rearChin.y': 35,
   'hoodFront.z': 126.9, 'cowl.z': 120.3, 'roofStart.z': 120.3, 'roofEnd.z': 120.3, 'glassEnd.z': 120.3, 'tailTop.z': 126.9,
   'frontCorner.z': 144.4, 'frontWheel.z': 144.4, 'rearWheel.z': 144.4, 'rearCorner.z': 144.4,
   'shoulder.y': 176, 'shoulder.in': 0, 'edge.y': 100.7, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
@@ -130,7 +131,7 @@ export const COUPE: Shape = {
   'frontBumper.x': 19, 'frontBumper.y': 92, 'frontBumper.round': 9.5, 'nose.x': 32, 'nose.y': 113, 'nose.round': 3.5, 'hoodFront.x': 48, 'hoodFront.y': 127, 'hoodFront.round': 3.5, 'hood.x': 138, 'hood.y': 154, 'hood.round': 10, 'roofStart.x': 313.5, 'roofStart.y': 208, 'roofStart.round': 5.5, 'roof.x': 407.5, 'roof.y': 222, 'roof.round': 6, 'roofEnd.x': 506.5, 'roofEnd.y': 219, 'roofEnd.round': 10, 'glassEnd.x': 626, 'glassEnd.y': 177.2, 'glassEnd.round': 6,
   'trunk.x': 686, 'trunk.y': 171, 'trunk.round': 5,
   'frontChin.x': 29.9, 'frontChin.y': 35, 'cowl.x': 250, 'cowl.y': 163,
-  'tailTop.x': 707, 'tailTop.y': 168.5, 'tailCut.x': 704.8, 'tailCut.y': 153.2, 'rearBumper.y': 122.5, 'rearBumper.round': 4, 'rearChin.x': 702.6, 'rearChin.y': 35,
+  'tailTop.x': 713, 'tailTop.y': 168.5, 'tailCut.x': 711, 'tailCut.y': 153.2, 'rearBumper.y': 122.5, 'rearBumper.round': 4, 'rearChin.x': 711, 'rearChin.y': 35,
   'hoodFront.z': 67.8, 'hoodFront.back': 10.9, 'hoodFront.drop': 10.9, 'cowl.z': 113.8, 'cowl.back': 17.5, 'cowl.drop': 2.2, 'roofStart.z': 78.8, 'roofStart.back': 9.8, 'roofStart.drop': 5.5, 'roofEnd.z': 76.6, 'roofEnd.back': 0, 'roofEnd.drop': 5.5,
   'glassEnd.z': 103.9, 'glassEnd.back': 30.6, 'glassEnd.drop': 6.6, 'tailTop.z': 85.3, 'tailTop.back': 9.8, 'tailTop.drop': 3.3,
   'frontCorner.z': 133.4, 'frontCorner.back': 37.2, 'frontCorner.round': 4, 'fender.bow': 1.1, 'frontWheel.z': 147.7, 'frontWheel.round': 2, 'doors.bow': -12, 'rearWheel.z': 148.8, 'rearWheel.round': 2, 'rearCorner.z': 137.8, 'rearCorner.back': 27.3, 'rearCorner.round': 4,

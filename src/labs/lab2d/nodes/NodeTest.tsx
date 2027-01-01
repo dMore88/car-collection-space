@@ -18,7 +18,7 @@ const COLORS: Record<AreaId, string> = { motor: '#3b5bdb', cockpit: '#2f9e44', t
 const GROW = 700 / 640
 const grow = (l: readonly XY[], kind: 'side' | 'top' | 'ends') => l.map(([a, b]) => [a * GROW + (kind === 'ends' ? 0 : 19), b * GROW + (kind === 'top' ? 0 : 5.5)] as const)
 const starts = { boxy: BOXY, coupe: COUPE }
-/** The boxy car of each size. The small one is the user's drawing. A car that nobody changed goes to the start of the other size. */
+/** The boxy car of each size, from the user's drawings. A car that nobody changed goes to the start of the other size. */
 const boxes = { small: SMALL, large: BOXY }
 const KIND = { corner: 'Corner: sharp or round', sharp: 'Corner: always sharp', line: 'Line: straight or curved' }
 
