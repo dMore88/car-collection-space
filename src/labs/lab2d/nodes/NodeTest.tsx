@@ -20,8 +20,10 @@ const grow = (l: readonly XY[], kind: 'side' | 'top' | 'ends') => l.map(([a, b])
 const starts = { boxy: BOXY, coupe: COUPE }
 /** The boxy car of each size, from the user's drawings. A car that nobody changed goes to the start of the other size. */
 const boxes = { small: SMALL, large: BOXY }
-/** The nodes of the list, by the views that show them. */
-const LISTS: [string, (h: Handle) => boolean][] = [['In three views', (h) => !!h.at.side && !!h.at.top], ['Only in the side view', (h) => !!h.at.side && !h.at.top], ['Only in the top view', (h) => !h.at.side && !!h.at.top], ['In the front and rear views', (h) => !h.at.side && !h.at.top]]
+/** The nodes of the list. The side view moves the first group; the second one is not in the side view, so its dots are white. */
+const LISTS: [string, (h: Handle) => boolean][] = [['The design: side view', (h) => !!h.at.side], ['The body side: white dots', (h) => !h.at.side]]
+/** What you can move in the view where you picked the node. From the list, everything. */
+const fieldsOf = (h: Handle, view?: ViewId) => (view && h.at.side ? h.fields.filter((f) => f.key.endsWith('.z') !== (view === 'side')) : h.fields)
 
 function Row({ field, value, onChange }: { field: Field; value: number; onChange: (v: number) => void }) {
   const step = field.step ?? 1
@@ -43,7 +45,7 @@ function Row({ field, value, onChange }: { field: Field; value: number; onChange
 export function NodeTest() {
   const [shape, setShape] = useState<Shape>(starts.boxy)
   const [past, setPast] = useState<Shape[]>([])
-  const [picked, setPicked] = useState<{ id: string; view: ViewId; held?: boolean } | null>(null)
+  const [picked, setPicked] = useState<{ id: string; view: ViewId; held?: boolean; listed?: boolean } | null>(null)
   const [over, setOver] = useState<string | null>(null)
   const [show, setShow] = useState({ ghost: false, nodes: true, areas: true, rooms: true })
   const [stops, setStops] = useState<Stop[]>([])
@@ -104,7 +106,7 @@ export function NodeTest() {
   }, [])
   useEffect(() => { if (picked?.held) hold(picked.id, picked.view) }, [picked])
   const copy = async () => {
-    const text = JSON.stringify({ format: 'car-nodes-test', version: 6, units: 'px', size: sizeOf(shape), nodes: shape }, null, 1)
+    const text = JSON.stringify({ format: 'car-nodes-test', version: 7, units: 'px', size: sizeOf(shape), nodes: shape }, null, 1)
     try { await navigator.clipboard.writeText(text); setCopied('Copied. Paste it in the chat.') } catch { setCopied('The browser blocked the copy. Select the text below.') }
   }
   const button = 'rounded border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40'
@@ -133,9 +135,9 @@ export function NodeTest() {
             <>
               <div>
                 <h2 className="font-medium">{control.name}</h2>
-                <p className="mt-0.5 text-xs text-neutral-600">{VIEWS.filter((v) => control.at[v.id]).map((v) => v.title).join(', ')}</p>
+                <p className="mt-0.5 text-xs text-neutral-600">{picked!.listed || !control.at.side ? `You see it in: ${VIEWS.filter((v) => control.at[v.id]).map((v) => v.title.toLowerCase()).join(', ')}` : picked!.view === 'side' ? 'The side view moves its length and height.' : 'This view moves only its width.'}</p>
               </div>
-              {control.fields.map((f) => limitsOf(shape, f)).map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
+              {fieldsOf(control, picked!.listed ? undefined : picked!.view).map((f) => limitsOf(shape, f)).map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
             </>
           ) : (
             <p className="text-neutral-600">Drag a node in any view, or pick one from the list.</p>
@@ -153,7 +155,7 @@ export function NodeTest() {
               <ul>
                 {HANDLES.filter(has).map((h) => (
                   <li key={h.id}>
-                    <button type="button" aria-pressed={picked?.id === h.id} onClick={() => setPicked({ id: h.id, view: Object.keys(h.at)[0] as ViewId })} onPointerEnter={() => setOver(h.id)} onPointerLeave={() => setOver(null)} className={`w-full rounded px-2 py-1 text-left text-xs ${picked?.id === h.id ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-neutral-50'}`}>{h.name}</button>
+                    <button type="button" aria-pressed={picked?.id === h.id} onClick={() => setPicked({ id: h.id, view: Object.keys(h.at)[0] as ViewId, listed: true })} onPointerEnter={() => setOver(h.id)} onPointerLeave={() => setOver(null)} className={`w-full rounded px-2 py-1 text-left text-xs ${picked?.id === h.id ? 'bg-blue-50 font-medium text-blue-800' : 'hover:bg-neutral-50'}`}>{h.name}</button>
                   </li>
                 ))}
               </ul>
@@ -173,7 +175,7 @@ export function NodeTest() {
             <button type="button" className={button} onClick={copy}>Copy JSON</button>
           </span>
         </div>
-        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 6, units: 'px', size: sizeOf(shape), nodes: shape })} />}</div>}
+        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 7, units: 'px', size: sizeOf(shape), nodes: shape })} />}</div>}
         <svg viewBox="0 0 1225 850" className="min-h-0 w-full flex-1 touch-none select-none" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <rect width="1225" height="850" fill="#fff" onPointerDown={() => setPicked(null)} />
           {VIEWS.map(({ id, title, x, y }) => {
@@ -189,7 +191,7 @@ export function NodeTest() {
                 {(id === 'front' || id === 'rear') && [-1, 1].map((m) => <rect key={m} x={m * (maxWide(shape) - 32) - 15} y={-100} width={30} height={100} rx={5} fill="#fff" stroke="#525252" />)}
                 <path d={path(id === 'side' ? [...d.outline.line, ...floorOf(shape)] : d.outline.line) + 'Z'} fill="#fff" />
                 {d.glass.map((l, i) => <path key={i} d={path(l) + 'Z'} fill="#ececec" stroke="#171717" strokeWidth="1.1" strokeLinejoin="round" />)}
-                {d.lines.map((l, i) => <path key={i} d={path(l.d)} fill="none" stroke={l.thin ? '#8a8a8a' : '#171717'} strokeWidth={l.thin ? 0.8 : 1.1} strokeLinejoin="round" />)}
+                {d.lines.map((l, i) => <path key={i} d={path(l.d)} fill="none" stroke={l.thin || l.hidden ? '#8a8a8a' : '#171717'} strokeWidth={l.thin || l.hidden ? 0.8 : 1.1} strokeDasharray={l.hidden ? '4 3' : undefined} strokeLinejoin="round" />)}
                 <path d={path(id === 'side' ? [...d.outline.line, ...floorOf(shape)] : d.outline.line) + 'Z'} fill="none" stroke="#171717" strokeWidth="2" strokeLinejoin="round" />
                 {show.ghost && sizeOf(shape) === 'large' && <g fill="none" stroke={BLUE} strokeOpacity="0.45" strokeWidth="1"><path d={blue(grow(old.outline, id === 'side' || id === 'top' ? id : 'ends'))} /></g>}
                 {id === 'side' && [shape['wheel.front'], shape['wheel.rear']].map((w, i) => <g key={i}><path d={archPath(w)} fill="#fff" /><rect x={w - 57} y={-37} width={114} height={36} fill="#fff" /><path d={archPath(w)} fill="none" stroke="#171717" strokeWidth="1.8" /><circle cx={w} cy={-WHEEL.r} r={WHEEL.r} fill="#fff" stroke="#171717" strokeWidth="1.8" /><circle cx={w} cy={-WHEEL.r} r={34} fill="none" stroke="#525252" /></g>)}
@@ -219,7 +221,7 @@ export function NodeTest() {
                   return (
                     <g key={h.id} transform={`translate(${a} ${-b})`} data-node={`${id}:${h.id}`} role="button" tabIndex={0} aria-label={`${h.name}, ${title.toLowerCase()} view`} className="cursor-grab outline-none focus-visible:[&>circle:first-child]:stroke-blue-600" onPointerDown={down(h, id)} onPointerEnter={() => setOver(h.id)} onPointerLeave={() => setOver(null)} onKeyDown={key(h, id)}>
                       <circle r="9" fill="transparent" stroke="transparent" />
-                      <circle r={on ? 5.4 : 4.2} fill={on ? BLUE : '#171717'} stroke="#fff" />
+                      <circle r={on ? 5.4 : 4.2} fill={on ? BLUE : h.at.side ? '#171717' : '#fff'} stroke={on || h.at.side ? '#fff' : '#171717'} strokeWidth={h.at.side ? 1 : 1.5} />
                     </g>
                   )
                 })}
@@ -231,7 +233,7 @@ export function NodeTest() {
           {show.nodes && place && (
             <g stroke={BLUE} strokeWidth="1" strokeDasharray="2 4" pointerEvents="none">
               {place.x !== undefined && <line x1={20 + place.x} x2={20 + place.x} y1={430 - (place.y ?? 0)} y2={650 - (active.at.top?.(shape)[1] ?? 0)} />}
-              {place.y !== undefined && !(active.at.side && active.at.rear) && <line x1={20 + (place.x ?? 0)} x2={1030 + (active.at.front?.(shape)[0] ?? 0)} y1={430 - place.y} y2={430 - place.y} />}
+              {place.y !== undefined && active.at.front && <line x1={20 + (place.x ?? 0)} x2={1030 + (active.at.front?.(shape)[0] ?? 0)} y1={430 - place.y} y2={430 - place.y} />}
               {place.y !== undefined && active.at.rear && <line x1={850} x2={1030 + active.at.rear(shape)[0]} y1={780 - place.y} y2={780 - place.y} />}
             </g>
           )}
