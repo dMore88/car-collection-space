@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
 import { AREA_NAMES, STOP_NAMES, WALL, areaPath, changeSize, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, endsOf, floorOf, limitsOf, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
+import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, boxOf, clamp, draw, endsOf, floorOf, limitsOf, sizeOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY } from './model'
 
 const BLUE = '#3b5bdb'
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
@@ -18,6 +18,8 @@ const COLORS: Record<AreaId, string> = { motor: '#3b5bdb', cockpit: '#2f9e44', t
 const GROW = 700 / 640
 const grow = (l: readonly XY[], kind: 'side' | 'top' | 'ends') => l.map(([a, b]) => [a * GROW + (kind === 'ends' ? 0 : 19), b * GROW + (kind === 'top' ? 0 : 5.5)] as const)
 const starts = { boxy: BOXY, coupe: COUPE }
+/** The boxy car of each size. The small one is the user's drawing. A car that nobody changed goes to the start of the other size. */
+const boxes = { small: SMALL, large: BOXY }
 const KIND = { corner: 'Corner: sharp or round', sharp: 'Corner: always sharp', line: 'Line: straight or curved' }
 
 function Mark({ kind, r = 4.2, on }: { kind: Handle['kind']; r?: number; on?: boolean }) {
@@ -64,8 +66,8 @@ export function NodeTest() {
   const save = (run: string) => { if (run !== last.current || !run) setPast((p) => [...p.slice(-60), shape]); last.current = run }
   const set = (key: string, v: number) => { save(key); const to = { ...shape, [key]: v }, next = reach(shape, to); setStops(stoppedBy(next, to)); setShape(next) }
   const undo = () => { last.current = ''; setStops([]); setPast((p) => { if (p.length) setShape(p[p.length - 1]); return p.slice(0, -1) }) }
-  const start = (id: keyof typeof starts) => { save(''); setStops([]); setShape(changeSize(starts[id], sizeOf(shape))); setPicked(null) }
-  const setSize = (size: Size) => { save(''); setStops([]); setShape(changeSize(shape, size)) }
+  const start = (id: keyof typeof starts) => { save(''); setStops([]); setShape(id === 'boxy' ? boxes[sizeOf(shape)] : changeSize(starts[id], sizeOf(shape))); setPicked(null) }
+  const setSize = (size: Size) => { save(''); setStops([]); setShape(shape === boxes[sizeOf(shape)] ? boxes[size] : changeSize(shape, size)) }
   const where = (view: ViewId, e: PointerEvent): XY => { const m = groups.current[view]!.getScreenCTM()!.inverse(), q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [q.x, -q.y] }
 
   const down = (h: Handle, view: ViewId) => (e: PointerEvent<SVGGElement>) => {

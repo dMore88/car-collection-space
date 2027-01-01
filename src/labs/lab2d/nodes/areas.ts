@@ -1,5 +1,5 @@
 // The three areas inside the car: motor, cockpit and trunk. They never change their shape. The wheels hold them, and the car can't be smaller than them.
-import { BOX, BOXY, FLOOR, OUTLINE, REACH, WHEEL, boxOf, clamp, floorOf, outlineOf, resize, sizeOf, tidy, topOf, type Shape, type Size, type XY } from './model'
+import { BOX, BOXY, FLOOR, OUTLINE, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, outlineOf, resize, sizeOf, tidy, topOf, type Shape, type Size, type XY } from './model'
 
 /** The windshield line. The motor ends here, and the cockpit starts 10 px behind it. */
 export const WALL = 250
@@ -8,24 +8,24 @@ export const GAP = { area: 2, arch: 10 } as const
 
 export type AreaId = 'motor' | 'cockpit' | 'trunk'
 export type Stop = AreaId | 'wheel' | 'box' | 'tall' | 'end' | 'hood' | 'window'
-export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', window: 'side window, at least 40 px high' }
+export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', window: 'smallest height of the side window' }
 export const AREA_NAMES: Record<AreaId, string> = { motor: 'Motor', cockpit: 'Cockpit', trunk: 'Trunk' }
 export interface Area { id: AreaId; top: XY[]; foot: [XY, XY] }
 
 const area = (id: AreaId, top: [number, number][], a: number, b: number): Area => ({ id, top: top.map(([x, h]) => [x, FLOOR + h] as const), foot: [[a, FLOOR], [b, FLOOR]] })
-/** The window of a large car is never lower than this. */
-export const WINDOW = 40
+/** The window is never lower than this. */
+export const WINDOW = { small: 30, large: 40 } as const
 /** The areas of each size, over the floor. The wheels hold two of them: the motor goes around the front wheel, and the trunk starts on the rear one. */
 export const smallest = (s: Shape): Area[] => {
-  const [f, r] = [s['wheel.front'], s['wheel.rear']]
+  const [f, r, t] = [s['wheel.front'], s['wheel.rear'], SIZES[sizeOf(s)].trunk]
   return sizeOf(s) === 'small' ? [
     area('motor', [[f - 70, 78], [f, 107], [f + 70, 110]], f - 70, f + 70),
     area('cockpit', [[WALL + 10, 103], [WALL + 75, 153], [WALL + 130, 160], [WALL + 150, 65]], WALL + 10, WALL + 150),
-    area('trunk', [[r, 115], [r + 119, 111]], r, r + 109),
+    area('trunk', [[r, 115], [r + t, 111]], r, r + t - 10),
   ] : [
     area('motor', [[f - 70, 82], [f, 108], [WALL, 120]], f - 70, WALL),
     area('cockpit', [[WALL + 10, 115], [WALL + 80, 167], [WALL + 150, 177], [WALL + 240, 171], [WALL + 270, 75]], WALL + 10, WALL + 270),
-    area('trunk', [[r, 137], [r + 119, 129]], r, r + 109),
+    area('trunk', [[r, 137], [r + t, 129]], r, r + t - 10),
   ]
 }
 export const areaPath = (a: Area): XY[] => [a.foot[0], ...a.top, a.foot[1], a.foot[0]]
@@ -59,7 +59,7 @@ export function stopsOf(s: Shape): Stop[] {
   if (Math.max(s['roofStart.y'], s['roof.y'], s['roofEnd.y']) > topOf(s) + 0.05) out.push('tall')
   // The bottom of the window goes from the windshield base to the rear window end.
   const belt = (x: number) => s['cowl.y'] + (s['glassEnd.y'] - s['cowl.y']) * clamp((x - s['cowl.x']) / (s['glassEnd.x'] - s['cowl.x']), 0, 1)
-  if (sizeOf(s) === 'large' && ['roofStart', 'roof', 'roofEnd'].some((k) => s[`${k}.y`] - belt(s[`${k}.x`]) < WINDOW - 0.05)) out.push('window')
+  if (['roofStart', 'roof', 'roofEnd'].some((k) => s[`${k}.y`] - belt(s[`${k}.x`]) < WINDOW[sizeOf(s)] - 0.05)) out.push('window')
   return out
 }
 const free = (s: Shape) => !stopsOf(s).length
@@ -106,13 +106,13 @@ export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
 
 /** The same car in the other size. Where it doesn't fit over the areas, it goes up and gets sharper, only as much as it needs. */
 export function changeSize(from: Shape, size: Size): Shape {
-  const s = resize(from, size)
+  const s = resize(from, size), safe = size === 'small' ? SMALL : BOXY
   for (let t = 0; t < 1; t += 0.05) {
     const q: Record<string, number> = { ...s }, up = (v: number, to: number) => v + (to - v) * t
-    for (const id of ['hoodFront', 'hood', 'cowl', 'roofStart', 'roof', 'roofEnd', 'glassEnd', 'trunk', 'tailTop']) q[`${id}.y`] = up(s[`${id}.y`], id.startsWith('roof') ? Math.min(topOf(s), BOXY[`${id}.y`]) : BOXY[`${id}.y`])
+    for (const id of ['hoodFront', 'hood', 'cowl', 'roofStart', 'roof', 'roofEnd', 'glassEnd', 'trunk', 'tailTop']) q[`${id}.y`] = up(s[`${id}.y`], id.startsWith('roof') ? Math.min(topOf(s), safe[`${id}.y`]) : safe[`${id}.y`])
     for (const id of OUTLINE) if (q[`${id}.round`]) q[`${id}.round`] = up(q[`${id}.round`], 0)
     const fit = tidy(q)
     if (free(fit)) return fit
   }
-  return resize(BOXY, size)
+  return safe
 }

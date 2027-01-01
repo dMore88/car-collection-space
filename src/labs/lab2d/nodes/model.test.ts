@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest'
 import { WINDOW, changeSize, reach, smallest, stoppedBy, stopsOf } from './areas'
-import { BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SIZES, WINDOW_FIELDS, boxOf, draw, floorOf, join, sizeOf, tidy, topOf, type Shape, type XY } from './model'
+import { BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SIZES, SMALL, WINDOW_FIELDS, boxOf, draw, floorOf, join, sizeOf, tidy, topOf, type Shape, type XY } from './model'
 const turns = (l: XY[]) => { const q = l.filter((a, i) => !i || Math.hypot(a[0] - l[i - 1][0], a[1] - l[i - 1][1]) > 0.02); let [m, n] = [0, 0]; for (let i = 1; i < q.length - 1; i++) { const u = [q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]], v = [q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]]; const t = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; if (t > 0) m += t; else n -= t } return [m, n] }
 const fields = [...HANDLES.flatMap((h) => h.fields), ...WINDOW_FIELDS]
-const starts: [string, Shape][] = [['boxy', BOXY], ['coupe', COUPE], ['small boxy', changeSize(BOXY, 'small')], ['small coupe', changeSize(COUPE, 'small')]]
+const starts: [string, Shape][] = [['boxy', BOXY], ['coupe', COUPE], ['small boxy', changeSize(BOXY, 'small')], ['small coupe', changeSize(COUPE, 'small')], ['my small car', SMALL]]
 const all = (s: Shape) => (['side', 'front', 'rear', 'top'] as const).map((v) => draw(s, v))
-it('starts are already tidy', () => { for (const s of [BOXY, COUPE]) { const t = tidy(s); for (const k of Object.keys(s)) expect([k, t[k]]).toEqual([k, s[k]]) } })
+it('starts are already tidy', () => { for (const s of [BOXY, COUPE, SMALL]) { const t = tidy(s); for (const k of Object.keys(s)) expect([k, t[k]]).toEqual([k, s[k]]) } })
 it('the boxy car has only straight lines', () => { for (const d of all(BOXY)) for (const l of [...Object.values(d.outline.sides), ...d.lines.map((x) => x.d)]) expect(l.length === 2 || !d.lines.some((x) => x.d === l) || turns(l).every((t) => t < 0.01 || Math.abs((t % 90)) < 0.01 || Math.abs((t % 90) - 90) < 0.01)).toBe(true) })
 it.each(starts)('a round corner never turns the wrong way, and a line bends one way only: %s', (_, start) => {
   for (const f of fields) for (const v of [f.min, f.max]) {
@@ -46,7 +46,8 @@ it('a change of size keeps the style: straight stays straight, and the big coupe
   const small = changeSize(BOXY, 'small'), t = (k: string) => small[`${k}.y`], x = (k: string) => small[`${k}.x`]
   expect(sizeOf(small)).toBe('small'); expect([t('roof'), t('roofEnd')]).toEqual([t('roofStart'), t('roofStart')]); expect(x('roofEnd')).toBe(x('glassEnd')); expect([x('nose'), x('hoodFront'), x('frontChin')]).toEqual(Array(3).fill(x('frontBumper')))
   const back = changeSize(changeSize(COUPE, 'small'), 'large'); for (const k of OUTLINE) expect(Math.abs(back[`${k}.x`] - COUPE[`${k}.x`]), k).toBeLessThan(0.5)
-  for (const z of ['small', 'large'] as const) expect((SIZES[z].rear - SIZES[z].front) / (SIZES[z].to - SIZES[z].from)).toBeCloseTo(0.57, 2)
+  for (const z of ['small', 'large'] as const) expect(Math.abs((SIZES[z].rear - SIZES[z].front) / (SIZES[z].to - SIZES[z].from) - 0.575)).toBeLessThan(0.01)
+  expect([SIZES.small.to - SIZES.small.from, SIZES.large.to - SIZES.large.from]).toEqual([550, 800])
 })
 type Move = [string, number, number]
 /** The same as a drag: what the hood pushed up stays up. */
@@ -54,10 +55,10 @@ const drive = (start: Shape, moves: Move[]) => moves.reduce((s, [id, x, y]) => r
 const long = (s: Shape) => s['rearBumper.x'] - s['frontBumper.x']
 it.each(starts)('the hood front takes the hood and the windshield base up, and leaves them there: %s', (_, start) => {
   start = drive(start, [['roof', start['roof.x'], 240], ['roofStart', start['roofStart.x'], 240], ['roofEnd', start['roofEnd.x'], 240]])
-  const x = start['hoodFront.x'], up = drive(start, [['hoodFront', x, 187]]), down = drive(up, [['hoodFront', x, 140]])
-  expect([up['hoodFront.y'], up['hood.y'], up['cowl.y']]).toEqual([187, 187, 187]); expect([down['hoodFront.y'], down['hood.y'], down['cowl.y']]).toEqual([140, 187, 187])
-  expect(PUSHED.every((k) => up[k] === 187)).toBe(true)
-  const low = { ...up, 'cowl.y': 150 }, s = reach(up, low, 'cowl'); expect(s['cowl.y']).toBe(187); expect(stoppedBy(s, low, 'cowl')).toEqual(['hood'])
+  const x = start['hoodFront.x'], H = SIZES[sizeOf(start)].high.hood, up = drive(start, [['hoodFront', x, 200]]), down = drive(up, [['hoodFront', x, 140]])
+  expect([up['hoodFront.y'], up['hood.y'], up['cowl.y']]).toEqual([H, H, H]); expect([down['hoodFront.y'], down['hood.y'], down['cowl.y']]).toEqual([140, H, H])
+  expect(PUSHED.every((k) => up[k] === H)).toBe(true)
+  const low = { ...up, 'cowl.y': 150 }, s = reach(up, low, 'cowl'); expect(s['cowl.y']).toBe(H); expect(stoppedBy(s, low, 'cowl')).toEqual(['hood'])
 })
 it.each(starts)('the hood never goes down to the windshield, for any drag: %s', (_, start) => {
   for (const h of OUTLINE) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400], [200, 150]] as XY[]) { const s = drive(start, [[h, ...to]]); expect(s['hood.y'], h).toBeGreaterThanOrEqual(s['hoodFront.y']); expect(s['cowl.y'], h).toBeGreaterThanOrEqual(s['hood.y']) }
@@ -70,12 +71,12 @@ it.each(starts)('every node moves alone in its box, except the hood: %s', (_, st
   }
 })
 it.each(starts)('the longest car of each size: %s', (_, start) => {
-  const { from, to, top } = SIZES[sizeOf(start)], s = drive(start, [['frontBumper', -50, 200], ['rearBumper', 900, 200], ['roof', 400, 400], ['roofStart', 250, 400], ['roofEnd', 500, 400], ['nose', -50, 200], ['hoodFront', -50, 400], ['frontChin', -50, 0], ['tailTop', 900, 400], ['rearChin', 900, 0], ['cowl', 250, 400], ['glassEnd', 590, 400], ['roofStart', 250, 400], ['roof', 400, 400], ['roofEnd', 900, 400], ['roofStart', 250, 400]])
-  expect(long(s)).toBe(to - from); for (const k of ['roofStart', 'roof', 'roofEnd']) expect(s[`${k}.y`]).toBeGreaterThan(top - 1); expect(s['hoodFront.y']).toBe(187); expect(s['tailTop.y']).toBe(200); expect(stopsOf(s)).toEqual([])
+  const { from, to, top, high } = SIZES[sizeOf(start)], s = drive(start, [['frontBumper', -50, 200], ['rearBumper', 900, 200], ['roof', 400, 400], ['roofStart', 250, 400], ['roofEnd', 500, 400], ['nose', -50, 200], ['hoodFront', -50, 400], ['frontChin', -50, 0], ['tailTop', 900, 400], ['rearChin', 900, 0], ['cowl', 250, 400], ['glassEnd', 590, 400], ['roofStart', 250, 400], ['roof', 400, 400], ['roofEnd', 900, 400], ['roofStart', 250, 400]])
+  expect(long(s)).toBe(to - from); for (const k of ['roofStart', 'roof', 'roofEnd']) expect(s[`${k}.y`]).toBeGreaterThan(top - 1); expect(s['hoodFront.y']).toBe(high.hood); expect(s['tailTop.y']).toBe(high.trunk); expect(stopsOf(s)).toEqual([])
 })
 it.each(starts)('the shortest car of each size: %s', (_, start) => {
-  const { front, rear } = SIZES[sizeOf(start)], s = drive({ ...start, ...Object.fromEntries(OUTLINE.map((k) => [`${k}.round`, 0])) }, [['roof', 380, 100], ['roofStart', 330, 100], ['roofEnd', 430, 200], ['frontBumper', 200, 90], ['rearBumper', 400, 90]])
-  expect(long(s)).toBe(rear - front + 193); expect(stopsOf(s)).toEqual([])
+  const { front, rear, trunk } = SIZES[sizeOf(start)], s = drive({ ...start, ...Object.fromEntries(OUTLINE.map((k) => [`${k}.round`, 0])) }, [['hoodFront', start['hoodFront.x'], 127], ['hood', 150, 100], ['cowl', 250, 100], ['glassEnd', 510, 100], ['roof', 380, 100], ['roofStart', 330, 100], ['roofEnd', 430, 200], ['frontBumper', 200, 90], ['rearBumper', 400, 90]])
+  expect(long(s)).toBe(rear - front + trunk + 74); expect(stopsOf(s)).toEqual([])
 })
 it.each(starts)('the roof is never taller than 40% of the length: %s', (_, start) => {
   const s = drive(start, [['roof', 380, 285], ['roofStart', 330, 285], ['roofEnd', 480, 285], ['frontBumper', 200, 90], ['rearBumper', 400, 90]])
@@ -88,12 +89,16 @@ it.each(starts)('a chin goes up alone, and the floor and the areas stay: %s', (_
 })
 it('the areas of a large car are bigger than the ones of a small car', () => {
   const size = (s: Shape) => smallest(s).map((a) => [Math.max(...a.top.map((q) => q[0])) - a.foot[0][0], Math.max(...a.top.map((q) => q[1])) - FLOOR])
-  expect(size(changeSize(COUPE, 'small'))).toEqual([[140, 110], [140, 160], [119, 115]]); expect(size(COUPE)).toEqual([[200, 120], [260, 177], [119, 137]])
+  expect(size(changeSize(COUPE, 'small'))).toEqual([[140, 110], [140, 160], [109, 115]]); expect(size(COUPE)).toEqual([[200, 120], [260, 177], [119, 137]])
 })
-it.each(starts.filter(([, s]) => sizeOf(s) === 'large'))('the window of a large car keeps 40 px, and its nodes stop there: %s', (_, start) => {
-  const low = drive(start, [['roof', 380, 0], ['roofStart', 300, 0], ['roofEnd', 576, 0], ['glassEnd', 576, 400], ['cowl', 250, 400], ['roofEnd', 576, 0]])
-  expect(low['roofEnd.y'] - low['glassEnd.y']).toBeGreaterThan(WINDOW - 1); expect(low['roofStart.y'] - low['cowl.y']).toBeGreaterThan(WINDOW - 1)
-  const to = { ...low, 'cowl.y': 187 }; expect(stoppedBy(reach(low, to, 'cowl'), to, 'cowl')).toEqual(['window'])
+it.each(starts)('the window keeps 30 px in a small car and 40 px in a large one, and its nodes stop there: %s', (_, start) => {
+  const least = WINDOW[sizeOf(start)] - 1, low = drive(start, [['roof', 380, 0], ['roofStart', 300, 0], ['roofEnd', 576, 0], ['glassEnd', 576, 400], ['cowl', 250, 400], ['roofEnd', 576, 0]])
+  // The height over the bottom of the window, right under each roof node.
+  const under = (x: number) => low['cowl.y'] + (low['glassEnd.y'] - low['cowl.y']) * Math.min(1, (x - low['cowl.x']) / (low['glassEnd.x'] - low['cowl.x']))
+  for (const k of ['roofStart', 'roof', 'roofEnd']) expect(low[`${k}.y`] - under(low[`${k}.x`]), k).toBeGreaterThan(least)
+  const to = { ...low, 'cowl.y': 200 }, at = reach(low, to, 'cowl')
+  // The small car can reach the top of the hood box first.
+  expect(stoppedBy(at, to, 'cowl')).toEqual([at['cowl.y'] === SIZES[sizeOf(at)].high.hood ? 'end' : 'window'])
 })
 it('any car fits in the other size', () => {
   let s: Shape = COUPE

@@ -10,19 +10,17 @@ export const WHEEL = { r: 50, arch: 60 } as const
 export const FLOOR = 35
 /** Half of a wheel opening, on the floor. */
 export const ARCH_FOOT = Math.sqrt(WHEEL.arch ** 2 - (WHEEL.r - FLOOR) ** 2)
-/** The two car sizes. The size locks the wheels, and with them the motor, the trunk and every box. `from` and `to` are the ends of the longest car, `top` its tallest roof. `low` is how low each part of the line can go, over the areas. */
-export const SIZES = { small: { front: 180, rear: 500, from: 84, to: 645, top: 224, low: { cowl: 147, roofStart: 197, roof: 197, roofEnd: 176, glassEnd: 152, trunk: 152, tailTop: 158 } }, large: { front: 120, rear: 575, from: 0, to: 800, top: 285, low: { cowl: 157, roofStart: 204, roof: 214, roofEnd: 208, glassEnd: 174, trunk: 169, tailTop: 166 } } } as const
+/** The two car sizes. The size locks the wheels, and with them the motor, the trunk and every box. `from` and `to` are the ends of the longest car, `top` its tallest roof. `low` is how low each part of the line can go, over the areas, and `high` how high the hood and the trunk can go. `chin` is the top of the front chin, `trunk` the length of the trunk. The small car is 5.5 wheels long, and the large one 8. */
+export const SIZES = { small: { front: 180, rear: 500, from: 84, to: 634, top: 220, chin: 65, trunk: 109, high: { hood: 172, trunk: 182 }, low: { cowl: 147, roofStart: 197, roof: 197, roofEnd: 176, glassEnd: 152, trunk: 152, tailTop: 158 } }, large: { front: 120, rear: 575, from: 0, to: 800, top: 285, chin: 75, trunk: 119, high: { hood: 187, trunk: 200 }, low: { cowl: 157, roofStart: 204, roof: 214, roofEnd: 208, glassEnd: 174, trunk: 169, tailTop: 166 } } } as const
 export type Size = keyof typeof SIZES
 export const sizeOf = (s: Shape): Size => (s['wheel.rear'] === SIZES.small.rear ? 'small' : 'large')
-/** The floor bends where the motor and the trunk end, so a chin goes up and they stay still. */
-const BEND = { front: -72, rear: 111 } as const
 type Reach = readonly [number, number, number, number]
-function boxesOf({ front, rear, from, to, top, low }: (typeof SIZES)[Size]): Record<string, Reach> {
-  const [a, b] = [front - 72, rear + 121]
+function boxesOf({ front, rear, from, to, top, low, high, chin, trunk }: (typeof SIZES)[Size]): Record<string, Reach> {
+  const [a, b] = [front - 72, rear + trunk + 2]
   return {
-    frontChin: [from, a, FLOOR, 75], frontBumper: [from, a, 75, 107], nose: [from, a, 107, 127], hoodFront: [from, a, 127, 187], hood: [a, 250, 147, 187], cowl: [200, 250, low.cowl, 187],
-    roofStart: [250, 330, low.roofStart, top], roof: [330, 420, low.roof, top], roofEnd: [420, rear + 1, low.roofEnd, top], glassEnd: [rear, rear + 80, low.glassEnd, 200], trunk: [rear + 80, b, low.trunk, 200],
-    tailTop: [b, to, low.tailTop, 200], tailCut: [b, to, 130, low.tailTop], rearBumper: [b, to, 61, 130], rearChin: [b, to, FLOOR, 61],
+    frontChin: [from, a, FLOOR, chin], frontBumper: [from, a, chin, 107], nose: [from, a, 107, 127], hoodFront: [from, a, 127, high.hood], hood: [a, 250, 147, high.hood], cowl: [200, 250, low.cowl, high.hood],
+    roofStart: [250, 330, low.roofStart, top], roof: [330, 420, low.roof, top], roofEnd: [420, rear + 1, low.roofEnd, top], glassEnd: [rear, rear + 80, low.glassEnd, high.trunk], trunk: [rear + 80, b, low.trunk, high.trunk],
+    tailTop: [b, to, low.tailTop, high.trunk], tailCut: [b, to, 130, low.tailTop], rearBumper: [b, to, 61, 130], rearChin: [b, to, FLOOR, 61],
   }
 }
 const BOXES = { small: boxesOf(SIZES.small), large: boxesOf(SIZES.large) }
@@ -121,6 +119,12 @@ export const BOXY: Shape = {
   'frontCorner.z': 144.4, 'frontWheel.z': 144.4, 'rearWheel.z': 144.4, 'rearCorner.z': 144.4,
   'shoulder.y': 176, 'shoulder.in': 0, 'edge.y': 100.7, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
 }
+/** The small car from the user's drawing. */
+export const SMALL: Shape = {
+  ...BOXY, 'wheel.front': SIZES.small.front, 'wheel.rear': SIZES.small.rear,
+  'frontChin.x': 93.5, 'frontBumper.x': 93.5, 'nose.x': 93.5, 'hoodFront.x': 93.5, 'hoodFront.y': 132, 'hood.x': 179.7, 'hood.y': 152, 'cowl.y': 154, 'roofStart.x': 313.5, 'roofStart.y': 200, 'roof.x': 375, 'roof.y': 200, 'roofEnd.x': 452.6, 'roofEnd.y': 190,
+  'glassEnd.x': 505.5, 'glassEnd.y': 156.5, 'trunk.x': 587, 'trunk.y': 154, 'tailTop.x': 626.3, 'tailTop.y': 176, 'tailCut.x': 626.3, 'rearBumper.x': 626.3, 'rearChin.x': 626.3, 'shoulder.y': 154,
+}
 export const COUPE: Shape = {
   ...BOXY,
   'frontBumper.x': 19, 'frontBumper.y': 92, 'frontBumper.round': 9.5, 'nose.x': 32, 'nose.y': 113, 'nose.round': 3.5, 'hoodFront.x': 48, 'hoodFront.y': 127, 'hoodFront.round': 3.5, 'hood.x': 138, 'hood.y': 154, 'hood.round': 10, 'roofStart.x': 313.5, 'roofStart.y': 208, 'roofStart.round': 5.5, 'roof.x': 407.5, 'roof.y': 222, 'roof.round': 6, 'roofEnd.x': 506.5, 'roofEnd.y': 219, 'roofEnd.round': 10, 'glassEnd.x': 626, 'glassEnd.y': 177.2, 'glassEnd.round': 6,
@@ -159,8 +163,8 @@ export function tidy(to: Shape, held?: string): Shape {
 export const endsOf = (s: Shape): XY => { const x = OUTLINE.map((id) => s[`${id}.x`]); return [Math.min(...x), Math.max(...x)] }
 /** How tall this car can be. */
 export const topOf = (s: Shape) => Math.min(SIZES[sizeOf(s)].top, TALLEST * (endsOf(s)[1] - endsOf(s)[0]))
-/** The bottom of the car, from the rear chin to the front one. It bends where the areas end, so each chin moves alone. */
-export const floorOf = (s: Shape): XY[] => [p(s, 'rearChin'), [g(s, 'wheel.rear') + BEND.rear, FLOOR], [g(s, 'wheel.front') + BEND.front, FLOOR], p(s, 'frontChin')]
+/** The bottom of the car, from the rear chin to the front one. It bends where the motor and the trunk end, so each chin moves alone and they stay still. */
+export const floorOf = (s: Shape): XY[] => [p(s, 'rearChin'), [g(s, 'wheel.rear') + SIZES[sizeOf(s)].trunk - 8, FLOOR], [g(s, 'wheel.front') - 72, FLOOR], p(s, 'frontChin')]
 
 /** The same car in the other size: each node keeps its place inside its box. */
 export function resize(s: Shape, size: Size): Shape {
