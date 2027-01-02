@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
 import { AREA_NAMES, STOP_NAMES, WALL, areaEnd, areaPath, areaTop, changeSize, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, beside, BOX, BOXY, COUPE, FLOOR, HANDLES, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, clamp, draw, endsOf, floorOf, limitsOf, maxWide, measureOf, placeOf, roomOf, sizeOf, spanOf, touching, wheels, widthsOf, zoneOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY, type Zone } from './model'
+import { ARCH_FOOT, beside, BOX, BOXY, COUPE, FLOOR, HANDLES, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, clamp, draw, endsOf, floorOf, bodyLine, isRound, limitsOf, radiusOf, maxWide, measureOf, placeOf, roomOf, sizeOf, spanOf, touching, wheels, widthsOf, zoneOf, type Field, type Handle, type Radius, type Shape, type Size, type ViewId, type XY, type Zone } from './model'
 
 const BLUE = '#3b5bdb'
 /** The lines and the nodes of each part, darker than its area. The side of the body is black, and orange in the hand. */
@@ -22,7 +22,7 @@ const twoLines = (name: string) => (name.length < 12 ? [name] : [name.slice(0, n
 interface Label { h: Handle; name: string[]; text: string[]; from: XY; to: XY; anchor: 'start' | 'middle' | 'end' }
 /** The measure of every box, next to its view: in a column for the front and the rear, and in a row for the long parts. */
 function labelsOf(s: Shape, v: ViewId): Label[] {
-  const all = HANDLES.filter((h) => h.at[v]).map((h) => { const l = roomOf(s, h, v)!, xs = l.map((q) => q[0]), ys = l.map((q) => q[1]); return { h, text: measureOf(s, h, v), x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)] } })
+  const all = HANDLES.filter((h) => h.at[v] && !h.curve).map((h) => { const l = roomOf(s, h, v)!, xs = l.map((q) => q[0]), ys = l.map((q) => q[1]); return { h, text: measureOf(s, h, v), x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)] } })
   const mid = (q: number[]) => (q[0] + q[1]) / 2, ends = ['frontChin', 'frontBumper', 'nose', 'hoodFront', 'tailTop', 'tailCut', 'rearBumper', 'rearChin']
   const column = (l: typeof all, right: boolean, x: number): Label[] => { const q = [...l].sort((a, b) => mid(a.y) - mid(b.y)), at = spread(q.map((k) => mid(k.y)), 33); return q.map((k, i) => ({ h: k.h, name: [k.h.name], text: k.text, from: [k.x[right ? 1 : 0], mid(k.y)], to: [right ? x : -x, at[i]], anchor: right ? 'start' : 'end' })) }
   const row = (l: typeof all, y: number, gap: number): Label[] => { const q = [...l].sort((a, b) => mid(a.x) - mid(b.x)), at = spread(q.map((k) => mid(k.x)), gap); return q.map((k, i) => ({ h: k.h, name: twoLines(k.h.name), text: k.text, from: [mid(k.x), k.y[1]], to: [at[i], y], anchor: 'middle' })) }
@@ -41,12 +41,19 @@ const starts = { boxy: BOXY, coupe: COUPE }
 /** The boxy car of each size, from the user's drawings. A car that nobody changed goes to the start of the other size. */
 const boxes = { small: SMALL, large: BOXY }
 /** The nodes of the list, by the view that moves their width. */
-const LISTS: [string, (h: Handle) => boolean][] = [['Front view: the face', (h) => !!h.at.side && !!h.at.front], ['Top view: the long parts', (h) => !!h.at.side && !!h.at.top], ['Rear view: the tail', (h) => !!h.at.rear], ['The side of the body', (h) => !h.at.side]]
+const LISTS: [string, (h: Handle) => boolean][] = [['Front view: the face', (h) => !!h.at.side && !!h.at.front], ['Top view: the long parts', (h) => !!h.at.side && !!h.at.top], ['Rear view: the tail', (h) => !!h.at.rear], ['The side of the body', (h) => !h.at.side && !h.curve], ['Only roundness', (h) => !!h.curve]]
 /** What you can move in the view where you picked the node. From the list, everything. */
-const fieldsOf = (h: Handle, view?: ViewId) => (view && h.id === 'edge' ? h.fields.filter((f) => (f.key === 'edge.y') === (view !== 'top')) : view && h.at.side ? h.fields.filter((f) => f.key.endsWith('.z') !== (view === 'side')) : h.fields)
+const fieldsOf = (h: Handle, view?: ViewId) => (view && h.id === 'edge' ? h.fields.filter((f) => /\.(y|round)$/.test(f.key) === (view !== 'top')) : view && h.at.side ? h.fields.filter((f) => f.key.endsWith('.z') !== (view === 'side')) : h.fields)
+/** Which way of the hand is rounder. */
+const DRAG: Record<string, string> = { windshield: 'to the front', rearWindow: 'to the rear', roofMiddle: 'up', roofCorner: 'down and in', frontCorner: 'in', rearCorner: 'in' }
 const titles = (h: Handle) => Object.keys(h.at).map((v) => spot(v as ViewId).title.toLowerCase()).join(' and ')
 
-function Row({ field, value, onChange }: { field: Field; value: number; onChange: (v: number) => void }) {
+/** What the roundness does in px, in plain words. */
+const roundWords = (key: string, r: Radius) => {
+  const px = (n: number) => `${Math.round(n)} px`, [id] = key.split('.'), what = id === 'windshield' || id === 'rearWindow' ? 'the sides go back' : id === 'roofMiddle' ? 'the sides go down' : 'radius'
+  return r.turn < 2 ? 'The line is almost straight here, so you see no change.' : `Now: ${what} ${px(r.now)}. A 10 is ${px(r.most)}${what === 'radius' && r.most < 19.5 ? ', because the lines next to it are short' : ''}.`
+}
+function Row({ field, value, onChange, round }: { field: Field; value: number; onChange: (v: number) => void; round?: Radius }) {
   // A width is the whole car, from one side to the other, and the data keeps one half.
   const k = field.key.endsWith('.z') ? 2 : 1, step = (field.step ?? 1) / k
   return (
@@ -60,7 +67,7 @@ function Row({ field, value, onChange }: { field: Field; value: number; onChange
         </span>
       </div>
       <input id={field.key} type="range" className="w-full accent-neutral-900" min={field.min} max={field.max} step={step} value={value} onChange={(e) => onChange(+e.target.value)} />
-      <div className="flex justify-between text-xs tabular-nums text-neutral-600"><span>{wheels(field.min * k)}</span><span>{wheels(value * k)}</span><span>{wheels(field.max * k)}</span></div>
+      {round ? <p className="text-xs tabular-nums text-neutral-600">{roundWords(field.key, round)}</p> : <div className="flex justify-between text-xs tabular-nums text-neutral-600"><span>{wheels(field.min * k)}</span><span>{wheels(value * k)}</span><span>{wheels(field.max * k)}</span></div>}
     </div>
   )
 }
@@ -113,9 +120,9 @@ export function NodeTest() {
     if (!d.moved) { d.moved = true; save('') }
     // Near the same level as another node, it snaps there: this is how you get perfectly straight lines.
     const marks: typeof snap = { view: d.view }
-    const others = HANDLES.filter((o) => o.id !== d.h.id && o.at[d.view]).map((o) => o.at[d.view]!(d.from))
+    const others = HANDLES.filter((o) => o.id !== d.h.id && !o.curve && o.at[d.view]).map((o) => o.at[d.view]!(d.from))
     // Only in the way that this view moves it.
-    const ways = d.h.id === 'edge' ? [1] : d.view === 'side' || d.h.id === 'shoulder' ? [0, 1] : d.view === 'top' ? [1] : [0]
+    const ways = d.h.curve ? [] : d.h.id === 'edge' ? [1] : d.view === 'side' || d.h.id === 'shoulder' ? [0, 1] : d.view === 'top' ? [1] : [0]
     for (const i of ways) { const near = others.map((o) => o[i]).sort((a, b) => Math.abs(a - to[i]) - Math.abs(b - to[i]))[0]; if (near !== undefined && Math.abs(near - to[i]) < 3) { to[i] = near; marks[i ? 'y' : 'x'] = near } }
     const next: Record<string, number> = d.h.move(d.from, d.view, to)
     setSnap(marks.x !== undefined || marks.y !== undefined ? marks : null)
@@ -132,7 +139,8 @@ export function NodeTest() {
     const way = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, XY>)[e.key]
     if (!way) return
     e.preventDefault(); save(`${h.id}:keys`); setPicked({ id: h.id, view, held: true })
-    const k = e.shiftKey ? 10 : 1
+    // 2 px are half a step of roundness.
+    const k = (e.shiftKey ? 10 : 1) * (h.curve ? 2 : 1)
     const a = h.at[view]!(shape), to = { ...shape, ...h.move(shape, view, [a[0] + way[0] * k, a[1] + way[1] * k]) }
     const next = reach(shape, to)
     why(next, to, h.id); setShape(next)
@@ -147,7 +155,7 @@ export function NodeTest() {
   }, [])
   useEffect(() => { if (picked?.held) hold(picked.id, picked.view) }, [picked])
   const copy = async () => {
-    const text = JSON.stringify({ format: 'car-nodes-test', version: 10, units: 'px', size: sizeOf(shape), nodes: shape }, null, 1)
+    const text = JSON.stringify({ format: 'car-nodes-test', version: 11, units: 'px', size: sizeOf(shape), nodes: shape }, null, 1)
     try { await navigator.clipboard.writeText(text); setCopied('Copied. Paste it in the chat.') } catch { setCopied('The browser blocked the copy. Select the text below.') }
   }
   const button = 'rounded border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40'
@@ -176,9 +184,9 @@ export function NodeTest() {
             <>
               <div>
                 <h2 className="font-medium">{control.name}</h2>
-                <p className="mt-0.5 text-xs text-neutral-600">{picked!.listed ? `You move it in the ${titles(control)} view.` : control.id === 'edge' ? (picked!.view === 'top' ? 'Here you bend the body: where, and how deep. Its height is in the front view.' : 'Here you move only its height. The bend is in the top view.') : !control.at.side ? `Only the ${titles(control)} view moves it.` : picked!.view === 'side' ? `Here you move its length and height. Its width is in the ${spot(Object.keys(control.at)[1] as ViewId).title.toLowerCase()} view.` : 'Here you move only its width.'}</p>
+                <p className="mt-0.5 text-xs text-neutral-600">{control.curve ? `It never moves. Drag it ${DRAG[control.id]} to make the car rounder, or use the slider.` : picked!.listed ? `You move it in the ${titles(control)} view.` : control.id === 'edge' ? (picked!.view === 'top' ? 'Here you bend the body: where, and how deep. Its height is in the front view.' : 'Here you move its height and its roundness. The bend is in the top view.') : !control.at.side ? `Only the ${titles(control)} view moves it.` : picked!.view === 'side' ? `Here you move its length, height and roundness. Its width is in the ${spot(Object.keys(control.at)[1] as ViewId).title.toLowerCase()} view.` : 'Here you move only its width.'}</p>
               </div>
-              {fieldsOf(control, picked!.listed ? undefined : picked!.view).map((f) => limitsOf(shape, f)).map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
+              {fieldsOf(control, picked!.listed ? undefined : picked!.view).map((f) => limitsOf(shape, f)).map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} round={isRound(f.key) ? radiusOf(shape, f.key) : undefined} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
             </>
           ) : (
             <p className="text-neutral-600">Drag a node in any view, or pick one from the list.</p>
@@ -217,7 +225,7 @@ export function NodeTest() {
             <button type="button" className={button} onClick={copy}>Copy JSON</button>
           </span>
         </div>
-        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 10, units: 'px', size: sizeOf(shape), nodes: shape })} />}</div>}
+        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 11, units: 'px', size: sizeOf(shape), nodes: shape })} />}</div>}
         <svg ref={sheet} viewBox={`0 0 ${SHEET.wide} ${SHEET.high}`} className="min-h-0 w-full flex-1 touch-none select-none" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <rect width={SHEET.wide} height={SHEET.high} fill="#fff" onPointerDown={() => setPicked(null)} />
           {VIEWS.map(({ id, title, axes, note, x, y }) => {
@@ -231,10 +239,10 @@ export function NodeTest() {
                 {!flat && <line x1={id === 'side' ? 0 : -180} x2={id === 'side' ? BOX.long : 180} stroke="#a3a3a3" />}
                 {flat && <line x1={0} x2={BOX.long} stroke="#d4d4d4" strokeDasharray="8 4 2 4" />}
                 {(id === 'front' || id === 'rear') && [-1, 1].map((m) => <rect key={m} x={m * (maxWide(shape) - 32) - 15} y={-100} width={30} height={100} rx={5} fill="#fff" stroke="#525252" />)}
-                <path d={path(id === 'side' ? [...d.outline.line, ...floorOf(shape)] : d.outline.line) + 'Z'} fill="#fff" />
+                <path d={path(id === 'side' ? bodyLine(shape, d.outline.line) : d.outline.line) + 'Z'} fill="#fff" />
                 {d.glass.map((l, i) => <path key={i} d={path(l) + 'Z'} fill="#ececec" stroke={LINES.cabin} strokeWidth="1.1" strokeLinejoin="round" />)}
                 {d.lines.map((l, i) => <path key={i} d={path(l.d)} fill="none" stroke={l.zone ? LINES[l.zone] : l.id ? colorOf(l.id) : '#171717'} strokeOpacity={l.thin || l.hidden ? 0.5 : 1} strokeWidth={l.thin || l.hidden ? 0.8 : 1.1} strokeDasharray={l.hidden ? '4 3' : undefined} strokeLinejoin="round" />)}
-                <path d={path(id === 'side' ? [...d.outline.line, ...floorOf(shape)] : d.outline.line) + 'Z'} fill="none" stroke="#171717" strokeWidth="2" strokeLinejoin="round" />
+                <path d={path(id === 'side' ? bodyLine(shape, d.outline.line) : d.outline.line) + 'Z'} fill="none" stroke="#171717" strokeWidth="2" strokeLinejoin="round" />
                 {Object.entries(d.outline.sides).filter(([k]) => zoneOf(k) !== 'body').map(([k, l]) => <path key={k} d={path(l)} fill="none" stroke={colorOf(k)} strokeWidth="2" strokeLinecap="round" />)}
                 {show.ghost && sizeOf(shape) === 'large' && <g fill="none" stroke={BLUE} strokeOpacity="0.45" strokeWidth="1"><path d={blue(grow(old.outline, id === 'side' || id === 'top' ? id : 'ends'))} /></g>}
                 {id === 'side' && [shape['wheel.front'], shape['wheel.rear']].map((w, i) => <g key={i}><path d={archPath(w)} fill="#fff" /><rect x={w - 57} y={-37} width={114} height={36} fill="#fff" /><path d={archPath(w)} fill="none" stroke="#171717" strokeWidth="1.8" /><circle cx={w} cy={-WHEEL.r} r={WHEEL.r} fill="#fff" stroke="#171717" strokeWidth="1.8" /><circle cx={w} cy={-WHEEL.r} r={34} fill="none" stroke="#525252" /></g>)}
@@ -276,11 +284,11 @@ export function NodeTest() {
                   return (
                     <g key={h.id} transform={`translate(${a} ${-b})`} data-node={`${id}:${h.id}`} role="button" tabIndex={0} aria-label={`${h.name}, ${title.toLowerCase()} view`} className="cursor-grab outline-none focus-visible:[&>circle:first-child]:stroke-blue-600" onPointerDown={down(h, id)} onPointerEnter={() => setOver(h.id)} onPointerLeave={() => setOver(null)} onKeyDown={key(h, id)}>
                       <circle r="9" fill="transparent" stroke="transparent" />
-                      <circle r={on ? 6.2 : 4.2} fill={on ? litOf(h.id) : h.at.side ? colorOf(h.id) : '#fff'} stroke={on || h.at.side ? '#fff' : '#171717'} strokeWidth={h.at.side ? 1 : 1.5} />
+                      <circle r={on ? 6.2 : 4.2} fill={on ? litOf(h.id) : h.at.side ? colorOf(h.id) : '#fff'} stroke={on || h.at.side ? '#fff' : h.curve ? colorOf(h.id) : '#171717'} strokeWidth={h.at.side ? 1 : 1.5} />
                     </g>
                   )
                 })}
-                {show.nodes && active && tag && !(show.measures && active.at[id]) && <text x={tag[0]} y={-tag[1] - 13} textAnchor={tag[0] < (id === 'side' || flat ? 70 : -60) ? 'start' : tag[0] > (id === 'side' || flat ? 720 : 60) ? 'end' : 'middle'} fontSize="12" fontWeight="600" fill={litOf(active.id)} stroke="#fff" strokeWidth="3.5" paintOrder="stroke" pointerEvents="none">{active.name}</text>}
+                {show.nodes && active && tag && !(show.measures && active.at[id] && !active.curve) && <text x={tag[0]} y={-tag[1] - 13} textAnchor={tag[0] < (id === 'side' || flat ? 70 : -60) ? 'start' : tag[0] > (id === 'side' || flat ? 720 : 60) ? 'end' : 'middle'} fontSize="12" fontWeight="600" fill={litOf(active.id)} stroke="#fff" strokeWidth="3.5" paintOrder="stroke" pointerEvents="none">{active.name}</text>}
               </g>
             )
           })}

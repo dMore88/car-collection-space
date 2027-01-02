@@ -1,5 +1,5 @@
 // The three areas inside the car: motor, cockpit and trunk. They never change their shape. The wheels hold them, and the car can't be smaller than them.
-import { BOX, BOXY, FLOOR, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outOfBody, outlineOf, resize, sizeOf, tidy, topOf, topOutline, windowOf, type Shape, type Size, type XY } from './model'
+import { BOX, BOXY, FLOOR, REACH, SIZES, SMALL, WHEEL, bodyLine, boxOf, clamp, frontOutline, isRound, outOfBody, outlineOf, resize, sizeOf, tidy, topOf, topOutline, windowOf, type Shape, type Size, type XY } from './model'
 
 /** The windshield line. The motor ends here, and the cockpit starts 10 px behind it. */
 export const WALL = 250
@@ -66,14 +66,13 @@ const inside = (l: readonly XY[], [x, y]: XY) => {
 /** The space between the car line and a point. Below zero: the point is out of the car. */
 export const space = (line: readonly XY[], q: XY) => (inside(line, q) ? 1 : -1) * away(line, q)
 const near = (line: readonly XY[], body: readonly XY[], q: XY, gap: number) => !inside(body, q) || away(line, q) < gap
-const bodyOf = (s: Shape, line: readonly XY[]) => [...line, ...floorOf(s)]
 const along = (l: readonly XY[], step = 12) => l.slice(1).flatMap((b, i) => { const a = l[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n + 1 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n] as const) })
 /** The top and both sides of an area. */
 const rim = (a: Area) => along([[a.foot[0][0], FLOOR + 3], ...a.top, [a.foot[1][0], FLOOR + 3]])
 
 /** What this car line runs into: the smallest areas, the wheel arches, the 800 x 400 box and the tallest roof. */
 export function stopsOf(s: Shape): Stop[] {
-  const { line } = outlineOf(s), body = bodyOf(s, line), out: Stop[] = smallest(s).filter((a) => rim(a).some((q) => near(line, body, q, GAP.area))).map((a) => a.id)
+  const { line } = outlineOf(s), body = bodyLine(s, line), out: Stop[] = smallest(s).filter((a) => rim(a).some((q) => near(line, body, q, GAP.area))).map((a) => a.id)
   // From above, every area stands inside the body. From the front, the cockpit stands inside the cabin.
   const above = topOutline(s).line, front = frontOutline(s).line
   for (const a of smallest(s)) {
@@ -96,6 +95,8 @@ export function stopsOf(s: Shape): Stop[] {
   return out
 }
 const free = (s: Shape) => !stopsOf(s).length
+/** The same car, as round as it can be over the areas. Nothing, when not even the sharp one fits. */
+const calm = (s: Shape): Shape | undefined => [1, 0.8, 0.6, 0.4, 0.2, 0].map((k) => (k === 1 ? s : tidy(Object.fromEntries(Object.entries(s).map(([q, v]) => [q, isRound(q) ? v * k : v]))))).find(free)
 
 /** Goes from one car toward another, and stops at the first thing it touches. */
 function until(from: Shape, to: Shape, held?: string): Shape {
@@ -149,12 +150,12 @@ export function changeSize(from: Shape, size: Size): Shape {
     // The roof stays as it is, when the line of the hood and the trunk is enough.
     const q: Record<string, number> = { ...s }
     for (const id of line) q[`${id}.y`] = up(s[`${id}.y`], safe[`${id}.y`], t)
-    const first = tidy(q)
-    if (free(first)) return first
+    const first = calm(tidy(q))
+    if (first) return first
     for (const id of roof) q[`${id}.y`] = up(s[`${id}.y`], Math.min(topOf(s), safe[`${id}.y`]), t)
     for (const k of Object.keys(q)) if (/\.(z|in|size)$/.test(k)) q[k] = up(q[k], safe[k] ?? 0, t)
-    const all = tidy(q)
-    if (free(all)) return all
+    const all = calm(tidy(q))
+    if (all) return all
   }
   return safe
 }
