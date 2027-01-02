@@ -1,5 +1,5 @@
 // The three areas inside the car: motor, cockpit and trunk. They never change their shape. The wheels hold them, and the car can't be smaller than them.
-import { BOX, BOXY, FLOOR, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outlineOf, resize, sizeOf, tidy, topOf, topOutline, type Shape, type Size, type XY } from './model'
+import { BOX, BOXY, FLOOR, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outOfBody, outlineOf, resize, sizeOf, tidy, topOf, topOutline, type Shape, type Size, type XY } from './model'
 
 /** The windshield line. The motor ends here, and the cockpit starts 10 px behind it. */
 export const WALL = 250
@@ -7,8 +7,8 @@ export const WALL = 250
 export const GAP = { area: 2, arch: 10 } as const
 
 export type AreaId = 'motor' | 'cockpit' | 'trunk'
-export type Stop = AreaId | 'wheel' | 'box' | 'tall' | 'end' | 'hood' | 'window'
-export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', window: 'smallest height of the side window' }
+export type Stop = AreaId | 'wheel' | 'box' | 'tall' | 'end' | 'hood' | 'window' | 'body'
+export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', window: 'smallest height of the side window', body: 'the windows need a wider body here' }
 export const AREA_NAMES: Record<AreaId, string> = { motor: 'Motor', cockpit: 'Cockpit', trunk: 'Trunk' }
 export interface Area { id: AreaId; top: XY[]; foot: [XY, XY] }
 
@@ -82,6 +82,7 @@ export function stopsOf(s: Shape): Stop[] {
     const out2 = along([[half[0][0], 0], ...half, [half[half.length - 1][0], 0]], 30).some((p) => near(above, above, p, GAP.area)) || (a.id === 'cockpit' && along([end[1], end[2], [0, end[2][1]]], 15).some((p) => near(front, front, p, GAP.area)))
     if (out2 && !out.includes(a.id)) out.push(a.id)
   }
+  if (outOfBody(s) > 0.11) out.push('body')
   if ([s['wheel.front'], s['wheel.rear']].some((x) => away(line, [x, WHEEL.r]) < WHEEL.arch + GAP.arch)) out.push('wheel')
   if (line.some(([x, y]) => x < -0.05 || x > BOX.long + 0.05 || y > BOX.high + 0.05)) out.push('box')
   if (Math.max(s['roofStart.y'], s['roof.y'], s['roofEnd.y']) > topOf(s) + 0.05) out.push('tall')
@@ -127,7 +128,7 @@ export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
   if (free(all) && (lead === 'cowl' || lead === 'hood') && all[`${lead}.y`] > Math.max(to[`${lead}.y`], boxOf(all, lead)[2]) + 0.05) return ['hood']
   if (free(all)) {
     const past = (k: string) => Math.abs((all[k] ?? 0) - (to[k] ?? 0)) > 3, side = REACH[lead ?? ''] && Math.hypot(all[`${lead}.x`] - to[`${lead}.x`], all[`${lead}.y`] - to[`${lead}.y`]) > 3
-    return side || Object.keys(to).some((k) => /\.(z|in)$/.test(k) && (k !== 'roof.z' || lead === 'roof') && past(k)) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && past('edge.y')) ? ['end'] : []
+    return side || past(`${lead}.z`) || past(`${lead}.in`) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && past('edge.y')) ? ['end'] : []
   }
   for (const t of [0.01, 0.03, 0.1, 0.3, 1]) {
     const hit = stopsOf(tidy(Object.fromEntries(Object.keys(to).map((k) => [k, (s[k] ?? 0) + (to[k] - (s[k] ?? 0)) * t])), lead))
