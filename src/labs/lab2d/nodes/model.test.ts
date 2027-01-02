@@ -357,3 +357,24 @@ it('a round window also curves from the front and the rear: the middle stays and
     expect(Math.max(...l.map((q) => q[1])), n).toBeCloseTo(y, 3); expect(l[0][1], n).toBeCloseTo(y - 10, 3)
   }
 })
+
+it('the curve of the roof stays the same when the shoulder moves: in, out, up or down', () => {
+  const far = (a: readonly XY[], b: readonly XY[]) => Math.max(0, ...a.map((p) => Math.min(...b.slice(1).map((w, i) => { const u = b[i], l = (w[0] - u[0]) ** 2 + (w[1] - u[1]) ** 2 || 1, k = Math.min(1, Math.max(0, ((p[0] - u[0]) * (w[0] - u[0]) + (p[1] - u[1]) * (w[1] - u[1])) / l)); return Math.hypot(u[0] + (w[0] - u[0]) * k - p[0], u[1] + (w[1] - u[1]) * k - p[1]) }))))
+  for (const [n, start] of starts) for (const [corner, y] of [[10, 150], [7, 176]]) {
+    const s = reach(start, { ...start, 'roofCorner.round': corner, 'shoulder.round': 10, 'shoulder.in': 0 }), own = radiusOf(s, 'roofCorner.round').most
+    let last: XY[] | undefined
+    for (let z = 0; z <= 20; z += 2) {
+      const q = reach(s, { ...s, 'shoulder.in': z, 'shoulder.y': y }), l = draw(q, 'front').outline.line.filter((p) => p[1] > q['shoulder.y'] + 30)
+      expect(radiusOf(q, 'roofCorner.round').most, `${n} ${z}`).toBeCloseTo(own, 5)
+      // The roof goes in with the shoulder when there is no more room, so it moves 2 px at most. Its curve never jumps.
+      if (last) expect(far(l.filter((p) => p[1] > q['shoulder.y'] + 32), last), `${n} ${corner} ${y} in ${z}`).toBeLessThan(3.5)
+      last = draw(q, 'front').outline.line as XY[]
+    }
+  }
+})
+it('a tiny bend in the side of the cabin does not stop the curve of the roof', () => {
+  const s: Shape = { ...BOXY, 'roofCorner.round': 10 }, bent: Shape = { ...s, 'roofStart.z': s['roofStart.z'] - 0.5, 'glassEnd.z': s['glassEnd.z'] - 0.3 }, [a, b] = [s, bent].map((c) => draw(c, 'front').outline.line.filter((q) => q[0] > 0 && q[1] > 200))
+  expect(radiusOf(bent, 'roofCorner.round').most).toBeCloseTo(radiusOf(s, 'roofCorner.round').most, 0)
+  const wide = (l: readonly XY[], y: number) => l.reduce((m, q) => (Math.abs(q[1] - y) < Math.abs(m[1] - y) ? q : m))[0]
+  for (const y of [210, 230, 245]) expect(Math.abs(wide(a, y) - wide(b, y)), `${y}`).toBeLessThan(3)
+})

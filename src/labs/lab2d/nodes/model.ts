@@ -61,7 +61,7 @@ const cubic = (a: XY, b: XY, c: XY, d: XY, n: number): XY[] => Array.from({ leng
 export const ROUND = { line: 200, chin: 20, sill: 20, corner: 30, glass: 20, arch: 10, shoulder: 25 } as const
 
 /** `round` goes from 0 to 10, and `top` is the largest radius in px. Without a `top`, the corner is always sharp. */
-export interface Corner { at: XY; round?: number; top?: number | ((degrees: number) => number); id?: string; /** The length of its lines that its neighbors can't use, also when it is sharp. */ keeps?: number }
+export interface Corner { at: XY; round?: number; top?: number | ((degrees: number) => number); id?: string }
 /** `lift` bends the line outward: its middle goes up by this much, and its ends stay. */
 export interface Side { id?: string; lift?: number }
 /** How round a corner is, in px: now, and with a 10. `turn` is how much the line turns there, in degrees. */
@@ -78,12 +78,11 @@ export function join(nodes: readonly Corner[], sides: readonly Side[], closed = 
   const half = turn.map((a) => Math.tan(Math.min(a, 3.1) / 2))
   // The length that each corner takes from its two lines, at the top radius.
   const need = nodes.map((c, i) => (c.top === undefined || turn[i] < 1e-4 ? 0 : (typeof c.top === 'number' ? c.top : c.top((turn[i] * 180) / Math.PI)) * half[i]))
-  const uses = nodes.map((c, i) => Math.max(need[i], c.keeps ?? 0))
   // Two corners share the line between them, so they never cross. It doesn't depend on how round the other one is now, so a 10 is always the same.
   const share = (mine: number, other: number, l: number) => (mine + other <= l || mine <= l / 2 ? mine : other <= l / 2 ? l - other : l / 2)
   const cut = nodes.map((c, i) => {
     if (!need[i]) { if (c.id) out.radius[c.id] = { now: 0, most: 0, turn: (turn[i] * 180) / Math.PI }; return 0 }
-    const j = (i - 1 + n) % n, k = (i + 1) % n, most = Math.min(share(need[i], uses[j], len[j]), share(need[i], uses[k], len[i])), r = clamp(c.round ?? 0, 0, 10) / 10
+    const j = (i - 1 + n) % n, k = (i + 1) % n, most = Math.min(share(need[i], need[j], len[j]), share(need[i], need[k], len[i])), r = clamp(c.round ?? 0, 0, 10) / 10
     if (c.id) out.radius[c.id] = { now: (most / half[i]) * r, most: most / half[i], turn: (turn[i] * 180) / Math.PI }
     return most * r
   })
@@ -348,7 +347,7 @@ function sideView(s: Shape): Drawn {
   }
 }
 
-const pairs = (l: readonly string[]) => l.slice(1).map((k, i) => [l[i], k])
+const pairs = <T,>(l: readonly T[]): [T, T][] => l.slice(1).map((k, i) => [l[i], k])
 const plan = (s: Shape, k: string): XY => [g(s, `${k}.x`), g(s, `${k}.z`)]
 /** A line across the car, from side to side, seen from above. */
 const acrossTop = (s: Shape, k: string, half = g(s, `${k}.z`)): XY[] => [[g(s, `${k}.x`), -half], [g(s, `${k}.x`), half]]
@@ -496,50 +495,52 @@ const roofSides = (s: Shape): Shape => { const d = archOf(s); return d ? { ...s,
 const sideOf = (s: Shape, N: number): Corner[] => [
   { id: 'sill', at: [N - g(s, 'sill.in'), FLOOR], round: g(s, 'sill.round'), top: ROUND.sill }, { id: 'edge', at: [N, g(s, 'edge.y')], round: g(s, 'edge.round'), top: ROUND.line }, { id: 'shoulder', at: [N - g(s, 'shoulder.in'), g(s, 'shoulder.y')], round: g(s, 'shoulder.round'), top: (turn) => Math.min(ROUND.line, ROUND.shoulder / Math.tan((Math.max(turn, 0.1) * Math.PI) / 360)) },
 ]
-/** The corners over the shoulder have one radius, like a ball that rolls inside the roof: it passes over the short lines that it can't touch. `l` goes from the shoulder to the top of the roof. */
-function rolled(l: readonly XY[], r: number, first: number): XY[] | null {
-  const q = [...l]
-  for (;;) {
-    const mid: XY = [0, q[q.length - 1][1]], all = [...q, mid], n = q.length
-    const side = (i: number) => (all[i][0] - all[i - 1][0]) * (all[i + 1][1] - all[i][1]) - (all[i][1] - all[i - 1][1]) * (all[i + 1][0] - all[i][0])
-    const takes = (i: number) => { if (i < 1 || i >= n) return 0; const [u, v] = [dist(all[i - 1], all[i]) || 1, dist(all[i], all[i + 1]) || 1], c = ((all[i][0] - all[i - 1][0]) * (all[i + 1][0] - all[i][0]) + (all[i][1] - all[i - 1][1]) * (all[i + 1][1] - all[i][1])) / (u * v); return r * Math.tan(Math.min(Math.acos(clamp(c, -1, 1)), 3.1) / 2) }
-    let short = -1
-    for (let i = 0; i < n && short < 0; i++) if (takes(i) + takes(i + 1) > (i ? dist(all[i], all[i + 1]) : first) + 1e-6) short = i
-    if (short < 0) return q
-    // It can also pass over a very small step.
-    if (short < 1 || short + 1 >= n || ((side(short) <= 0 || side(short + 1) <= 0) && dist(all[short], all[short + 1]) > 8)) return null
-    // Without the short line, the two lines around it meet.
-    const [a, b, c, d] = [all[short - 1], all[short], all[short + 1], all[short + 2]], u = [b[0] - a[0], b[1] - a[1]], v = [d[0] - c[0], d[1] - c[1]], k = u[0] * v[1] - u[1] * v[0]
-    if (k < 1e-6) return null
-    const m = ((c[0] - a[0]) * v[1] - (c[1] - a[1]) * v[0]) / k
-    if (m < 0) return null
-    q.splice(short, 2, [a[0] + u[0] * m, a[1] + u[1] * m])
-  }
+/** The side of the car from `base` to the top of the roof, after a ball of this radius rolls inside it. Every point of the ball counts, so a tiny bend makes a tiny change and nothing jumps when a node moves. */
+function rolled(line: readonly XY[], base: number, r: number): XY[] {
+  const top = line[line.length - 1][1], up = pairs(line).filter(([a, b]) => b[1] - a[1] > 1e-6), slope = ([a, b]: [XY, XY]) => (b[0] - a[0]) / (b[1] - a[1]), on = (e: [XY, XY], y: number): XY => [e[0][0] + slope(e) * (y - e[0][1]), y]
+  // Under the base, the side goes on in its own direction. So the ball never touches the shoulder, which has its own roundness.
+  const first = up.find(([, b]) => b[1] > base + 1e-6)!, foot = on(first, base), lean = slope(first)
+  const edges: [XY, XY][] = [[[foot[0] - lean * (2 * r + 1), base - 2 * r - 1], foot], ...up.filter(([, b]) => b[1] > base + 1e-6).map((e): [XY, XY] => [e[0][1] < base ? on(e, base) : e[0], e[1]])]
+  // How far to the side the center can go at each height.
+  const reachOf = (c: number) => Math.min(...edges.map(([a, b]) => {
+    const [lo, hi] = [Math.max(a[1], c - r), Math.min(b[1], c + r)]
+    if (lo > hi) return Infinity
+    const m = slope([a, b]), y = clamp(c - (m * r) / Math.hypot(1, m), lo, hi)
+    return a[0] + m * (y - a[1]) - Math.sqrt(Math.max(0, r * r - (y - c) ** 2))
+  }))
+  const from = base - r, n = clamp(Math.ceil((top - r - from) / Math.sqrt(0.6 * r)), 8, 90), centers = Array.from({ length: n + 1 }, (_, i): XY => { const c = lerp(from, top - r, i / n); return [reachOf(c), c] })
+  // The exact place where the ball touches each line, and the steps between them.
+  const wide = (y: number) => Math.max(...[...centers, ...[y, ...edges.map((e) => { const m = slope(e); return y + (m * r) / Math.hypot(1, m) })].map((q): XY => { const c = clamp(q, from, top - r); return [reachOf(c), c] })].map(([x, c]) => (Math.abs(y - c) <= r + 1e-9 ? x + Math.sqrt(Math.max(0, r * r - (y - c) ** 2)) : -Infinity)))
+  const low = Math.max(base, top - r), steps = Math.ceil((low - base) / 4), turns = edges.slice(1).flatMap(([a]) => [a[1] - 0.005, a[1] + 0.005])
+  const ys = [...Array.from({ length: steps }, (_, i) => lerp(base, low, i / steps)), ...turns, ...Array.from({ length: 17 }, (_, i) => top - r + r * Math.sin((i / 16) * (Math.PI / 2))), base].filter((y) => y >= base - 1e-9).sort((a, b) => a - b)
+  return ys.filter((y, i) => !i || y - ys[i - 1] > 1e-4).map((y): XY => [wide(y), y])
 }
-/** The corners of the roof from an end, and their radius now and with a 10. `l` starts at the shoulder. */
-function roofCorners(s: Shape, l: readonly XY[]): { corners: Corner[]; radius: Radius } {
+/** The corners over the shoulder from an end, and the radius of the roof now and with a 10. `all` starts at the shoulder. The radius only looks at the cabin, so the shoulder never changes it. */
+function roofCorners(s: Shape, all: readonly { at: XY; cabin: boolean }[]): { corners: Corner[]; cabin: boolean[]; radius: Radius; lift: number } {
+  const last = all[all.length - 1].at, first = all[0].at, base = Math.max(first[1], Math.min(s['cowl.y'], s['glassEnd.y'])), r = g(s, 'roofCorner.round') / 10
+  const most = Math.max(0, Math.min(ROUND.line, last[1] - Math.min(s['cowl.y'], s['glassEnd.y']), 0.8 * Math.min(...CABIN.map((k) => g(s, `${k}.z`))))), now = most * r, arch = archOf(s), radius = { now, most, turn: 90 }
   // A node that stands on the shoulder, or almost, is the same corner.
-  const apart = (px: number) => l.filter((q, i) => !i || i === l.length - 1 || dist(q, l[0]) > px), close = apart(5), sharp = apart(g(s, 'roofCorner.round') || g(s, 'shoulder.round') ? 5 : 0.05)
-  const bare = close.filter((q, i) => { const [a, b] = [close[i - 1], close[i + 1]]; return !a || !b || offLine(a, q, b) > 0.02 }), long = dist(bare[0], bare[1]), edge: XY = [maxWide(s), g(s, 'edge.y')]
-  // The shoulder keeps a short piece of the line between them. A straight shoulder needs nothing.
-  const straight = offLine(edge, bare[0], bare[1]) < 0.02, first = straight ? long : long - Math.min(long / 2, ROUND.shoulder), fits = (r: number) => rolled(bare, r, first), r = g(s, 'roofCorner.round') / 10
-  let [a, b] = [0, ROUND.line as number]
-  if (fits(b)) a = b; else for (let i = 0; i < 9; i++) { const m = (a + b) / 2; if (fits(m)) a = m; else b = m }
-  const now = a * r, q = r ? (fits(now) ?? bare) : sharp
-  return { corners: q.slice(1).map((at, i) => ({ id: `roofCorner.${i}`, at, round: r ? 10 : 0, top: now, ...(i || straight ? {} : { keeps: Math.max(0, dist(q[0], at) - long + first) }) })), radius: { now, most: a, turn: 90 } }
+  const near = now > 0.5 || g(s, 'shoulder.round') ? 5 : 0.05, far = (q: XY) => dist(q, first) > near
+  const made = (q: { at: XY; cabin: boolean }[], lift: number) => ({ corners: q.map(({ at }, i): Corner => ({ at, id: `roofCorner.${i}` })), cabin: q.map((c) => c.cabin), radius, lift })
+  if (now <= 0.5) return made(all.slice(1).filter((q, i, l) => i === l.length - 1 || far(q.at)), arch)
+  // The arch of the roof goes on over its round corners.
+  const up = ([x, y]: XY): XY => (x < last[0] ? [x, y + arch * (1 - (x / last[0]) ** 2) * clamp((y - last[1]) / now + 1, 0, 1)] : [x, y]), sides = rolled(all.map((q) => q.at), base, now)
+  // The shoulder needs one straight line to bend. So the next points that are almost on a line with it go away, and the ones of a real corner stay.
+  const body = all.slice(1).filter((q) => q.at[1] < base - 0.02 && far(q.at)), skip = body.length ? 0 : sides.findIndex((q, i) => i === sides.length - 1 || dist(q, first) > ROUND.shoulder || sides.slice(0, i + 1).some((p) => offLine(first, p, sides[i + 1]) > 1)), roof = sides.slice(skip)
+  return made([...body, ...roof.map((q) => ({ at: up(q), cabin: true }))], arch * (sides[sides.length - 1][0] / last[0]) ** 2)
 }
 /** Both halves of the car from an end, from the left bottom edge to the right one. `names[i]` is the line after corner i. */
-function bothHalves(s: Shape, half: Corner[], names: (string | undefined)[] = []) {
+function bothHalves(half: Corner[], lift: number, names: (string | undefined)[] = []) {
   const left = half.map((c) => ({ ...c, id: c.id && `${c.id}'`, at: [-c.at[0], c.at[1]] as XY })), l = half.slice(1).map((_, i) => names[i])
-  return join([...left, ...[...half].reverse()], [...l.map((id) => ({ id: id && `${id}'` })), { id: 'roofTop', lift: archOf(s) }, ...[...l].reverse().map((id) => ({ id })), {}], true)
+  return join([...left, ...[...half].reverse()], [...l.map((id) => ({ id: id && `${id}'` })), { id: 'roofTop', lift }, ...[...l].reverse().map((id) => ({ id })), {}], true)
 }
 /** How far a point is from the line between its neighbors. */
 const offLine = (a: XY, q: XY, b: XY) => Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) / (dist(a, b) || 1)
 /** A point in the middle of a straight line says nothing. */
 const noFlat = (l: { at: XY; cabin: boolean }[]) => l.reduce<typeof l>((kept, q, i) => { const [a, b] = [kept[kept.length - 1], l[i + 1]]; if (!a || !b || b.cabin !== q.cabin || offLine(a.at, q.at, b.at) > 0.01) kept.push(q); return kept }, [])
 function endView(car: Shape, rear: boolean): Drawn {
-  const s = roofSides(car), d = archOf(s), W = maxWide(s), [base, roof] = rear ? ['glassEnd', 'roofEnd'] : ['cowl', 'roofStart'], ids = SEEN[rear ? 'rear' : 'front'], up = noFlat(upperLine(s)), base0 = Math.min(s['cowl.y'], s['glassEnd.y']) + 0.1, { corners } = roofCorners(s, up.map((q) => q.at))
-  const outline = bothHalves(s, [...sideOf(s, W), ...corners], [undefined, undefined, ...corners.map(({ at }, i) => (corners.length === up.length - 1 ? up[i + 1].cabin : at[1] > base0) ? `cabin.${i}` : undefined)])
+  const s = roofSides(car), d = archOf(s), W = maxWide(s), [base, roof] = rear ? ['glassEnd', 'roofEnd'] : ['cowl', 'roofStart'], ids = SEEN[rear ? 'rear' : 'front'], { corners, cabin, lift } = roofCorners(s, noFlat(upperLine(s)))
+  const outline = bothHalves([...sideOf(s, W), ...corners], lift, [undefined, undefined, ...corners.map((_, i) => (cabin[i] ? `cabin.${i}` : undefined))])
   // A round window also curves from here: its sides go down, and its middle stays still. What stands in front of it goes down with it, so it never covers the glass.
   const bow = bowOf(s, rear), fall = bow.base * 0.5, fallTop = bow.roof * 0.5, under = (k: string) => g(s, `${base}.y`) - g(s, `${k}.y`)
   const drop = (k: string) => (k === base ? fall : k === roof ? fallTop : (rear ? ['trunk', 'tailTop'] : ['hood', 'hoodFront']).includes(k) && under(k) >= 0 ? Math.max(0, fall - under(k)) : 0)
@@ -566,7 +567,8 @@ function endView(car: Shape, rear: boolean): Drawn {
 /** The front of the cabin, where the cockpit has to fit. */
 export function frontOutline(car: Shape) {
   const s = roofSides(car), [b, t] = [endPoint(s, 'cowl'), endPoint(s, 'roofStart')], top = ['roofStart', 'roof', 'roofEnd'].map((k) => endPoint(s, k)).reduce((m, q) => (q[1] > m[1] ? q : m))
-  return bothHalves(s, [...sideOf(s, maxWide(s)), ...roofCorners(s, [sideOf(s, maxWide(s))[2].at, b, t, ...(top[1] > t[1] + 0.05 ? [top] : [])]).corners])
+  const { corners, lift } = roofCorners(s, [{ at: sideOf(s, maxWide(s))[2].at, cabin: false }, { at: b, cabin: false }, ...[t, ...(top[1] > t[1] + 0.05 ? [top] : [])].map((at) => ({ at, cabin: true }))])
+  return bothHalves([...sideOf(s, maxWide(s)), ...corners], lift)
 }
 export const draw = (s: Shape, v: ViewId): Drawn => (v === 'side' ? sideView(s) : v === 'top' ? topView(s) : endView(s, v === 'rear'))
 
@@ -619,8 +621,8 @@ export function radiusOf(s: Shape, key: string): Radius {
   if (id === 'windshield' || id === 'rearWindow') return part(ROUND.glass)
   if (id === 'roofMiddle') return part(ROUND.arch)
   if (id === 'frontCorner' || id === 'rearCorner') return biggest(topOutline(s).radius)
-  if (id === 'roofCorner') { const q = roofSides(s); return roofCorners(q, noFlat(upperLine(q)).map((a) => a.at)).radius }
-  return (what === 'roundZ' || id === 'frontWheel' || id === 'rearWheel' ? topOutline(s) : id === 'shoulder' || id === 'edge' || id === 'sill' ? endView(s, false).outline : outlineOf(s)).radius[id]
+  if (id === 'roofCorner') { const q = roofSides(s); return roofCorners(q, noFlat(upperLine(q))).radius }
+  return (what === 'roundZ' || id === 'frontWheel' || id === 'rearWheel' ? topOutline(s) : id === 'shoulder' || id === 'edge' || id === 'sill' ? endView({ ...s, 'roofCorner.round': 0 }, false).outline : outlineOf(s)).radius[id]
 }
 export const HANDLES: Handle[] = [
   point('frontChin', 'Front chin', 'front'), point('frontBumper', 'Front bumper', 'front'), point('nose', 'Nose', 'front'), point('hoodFront', 'Hood front', 'front'), point('hood', 'Hood', 'top'), point('cowl', 'Windshield base', 'top'), point('roofStart', 'Roof start', 'top'), point('roof', 'Roof', 'top'),
