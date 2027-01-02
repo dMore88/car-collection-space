@@ -57,8 +57,8 @@ const cubic = (a: XY, b: XY, c: XY, d: XY, n: number): XY[] => Array.from({ leng
   return [w[0] * a[0] + w[1] * b[0] + w[2] * c[0] + w[3] * d[0], w[0] * a[1] + w[1] * b[1] + w[2] * c[1] + w[3] * d[1]] as const
 })
 
-/** The largest radius of each kind of corner, in px: what a roundness of 10 can reach. `glass` is how far the sides of a window go back, and `arch` how far the sides of the roof go down. */
-export const ROUND = { line: 200, chin: 20, sill: 20, corner: 30, glass: 20, arch: 10 } as const
+/** The largest radius of each kind of corner, in px: what a roundness of 10 can reach. `glass` is how far the sides of a window go back, `arch` how far the sides of the roof go down, and `shoulder` how much of each line next to it the shoulder can take, so it never reaches the roof. */
+export const ROUND = { line: 200, chin: 20, sill: 20, corner: 30, glass: 20, arch: 10, shoulder: 25 } as const
 
 /** `round` goes from 0 to 10, and `top` is the largest radius in px. Without a `top`, the corner is always sharp. */
 export interface Corner { at: XY; round?: number; top?: number | ((degrees: number) => number); id?: string; /** The length of its lines that its neighbors can't use, also when it is sharp. */ keeps?: number }
@@ -149,8 +149,8 @@ export const COUPE: Shape = {
 
 const g = (s: Shape, k: string) => s[k] ?? 0
 
-/** The hood never goes down to the windshield: the front pushes these up, and they stay up when it comes down again. No other node moves its neighbors. */
-export const PUSHED = ['hood.y', 'cowl.y'] as const
+/** The hood never goes down to the windshield, and the roof never hangs under its two ends: a main node pushes these up, and they stay up when it comes down again. No other node moves its neighbors. */
+export const PUSHED = ['hood.y', 'cowl.y', 'roof.y'] as const
 /** The roof nodes never get closer than this, so the roof has a shape and the side window has space. */
 const ROOF_GAP = 30
 /** Keeps every node in its box. `held` is the node in the hand: it stops before its neighbor. */
@@ -167,7 +167,7 @@ export function tidy(to: Shape, held?: string): Shape {
   if (held === 'roof') x('roof', s['roofStart.x'] + ROOF_GAP, s['roofEnd.x'] - ROOF_GAP)
   else if (held === 'roofStart') x('roofStart', 0, s['roof.x'] - ROOF_GAP)
   else if (held !== 'roofEnd') { x('roof', s['roofStart.x'] + ROOF_GAP); x('roofEnd', s['roof.x'] + ROOF_GAP, s['glassEnd.x']) }
-  y('roofEnd', s['glassEnd.y'] + 16); x('trunk', s['glassEnd.x'] + 5)
+  y('roofEnd', s['glassEnd.y'] + 16); y('roof', Math.ceil(roofLow(s) * 10 - 1e-6) / 10); x('trunk', s['glassEnd.x'] + 5)
   // The widths go from the main nodes to the lower ones. A main node that comes in pushes the ones it touches, and they stay there when it goes out again. A lower node stops at its main node.
   const z = (id: string, b: number = BOX.long) => { const r = spanOf(s, id); fix(`${id}.z`, r[0], Math.min(r[1], b)) }
   fix('shoulder.in', 0, LIMIT.shoulderIn); fix('sill.in', 0, LIMIT.sillIn)
@@ -217,6 +217,8 @@ const cabinLimit = (s: Shape, half: (x: number) => number) => (x: number) => Mat
 const atBend = (s: Shape): [string, string, number] => { const x = s['edge.x'], [k, l] = pairs(['hoodFront', 'hood', 'cowl', 'glassEnd']).find(([, b]) => x <= s[`${b}.x`]) ?? ['cowl', 'glassEnd']; return [k, l, clamp((x - s[`${k}.x`]) / (s[`${l}.x`] - s[`${k}.x`] || 1), 0, 1)] }
 /** How far the line of the windows goes out of the bend. */
 const outOfBend = (s: Shape) => { const [k, l, t] = atBend(s); return lerp(s[`${k}.z`], s[`${l}.z`], t) - s['edge.z'] + s['shoulder.in'] }
+/** How low the roof can go: the straight line between its start and its end. */
+export const roofLow = (s: Shape) => lerp(s['roofStart.y'], s['roofEnd.y'], clamp((s['roof.x'] - s['roofStart.x']) / (s['roofEnd.x'] - s['roofStart.x'] || 1), 0, 1))
 const roofLine = (s: Shape) => lerp(s['roofStart.z'], s['roofEnd.z'], clamp((s['roof.x'] - s['roofStart.x']) / (s['roofEnd.x'] - s['roofStart.x'] || 1), 0, 1))
 /** The main nodes that stop this one on its way out. Empty at its own limit, and `line` when the body gets narrow there. */
 export function touching(s: Shape, id: string): string[] {
@@ -382,7 +384,9 @@ export const topOutline = (s: Shape) => {
   const half = [...front, { id: 'edge', at: plan(s, 'edge') }, ...rear], sides = half.slice(0, -1).map((q, i) => (i === front.length - 1 ? 'doors.front' : i === front.length ? 'doors.rear' : i < front.length - 1 ? `fender.${q.id}` : `quarter.${half[i + 1].id}`))
   // The corners of the car have a small radius. The soft turns between them and the wheels can use a long one.
   const soft = (turn: number) => lerp(ROUND.line, ROUND.corner, clamp((turn - 20) / 20, 0, 1))
-  const round = half.map(({ id, at }): Corner => (FACE.includes(id) ? { id: `frontCorner.${id}`, at, round: g(s, 'frontCorner.round'), top: soft } : TAIL.includes(id) ? { id: `rearCorner.${id}`, at, round: g(s, 'rearCorner.round'), top: soft } : { id, at, round: g(s, id === 'edge' ? 'edge.roundZ' : `${id}.round`), top: ROUND.line }))
+  // The side of the body turns very little, so a limit in px would be invisible. Here a 10 uses the whole line between the wheels: a quarter for each wheel, and the rest for the body edge.
+  const door = Math.min(s['edge.x'] - s['wheel.front'], s['wheel.rear'] - s['edge.x'])
+  const round = half.map(({ id, at }): Corner => (FACE.includes(id) ? { id: `frontCorner.${id}`, at, round: g(s, 'frontCorner.round'), top: soft } : TAIL.includes(id) ? { id: `rearCorner.${id}`, at, round: g(s, 'rearCorner.round'), top: soft } : { id, at, round: g(s, id === 'edge' ? 'edge.roundZ' : `${id}.round`), top: id === 'edge' ? 1e6 : (turn) => (door * 0.25) / Math.tan((Math.max(turn, 0.1) * Math.PI) / 360) }))
   return join([...round, ...[...round].reverse().map((c) => ({ ...c, id: `${c.id}'`, at: [c.at[0], -c.at[1]] as XY }))], [...sides, 'rear.across', ...[...sides].reverse().map((q) => `${q}'`), 'front.across'].map((id) => ({ id })), true)
 }
 /** Nothing of the car stands over this node, so you see its line from above. */
@@ -490,7 +494,7 @@ const archOf = (s: Shape) => (g(s, 'roofMiddle.round') / 10) * ROUND.arch
 const roofSides = (s: Shape): Shape => { const d = archOf(s); return d ? { ...s, ...Object.fromEntries(['roofStart', 'roof', 'roofEnd'].map((k) => [`${k}.y`, s[`${k}.y`] - d])) } : s }
 /** The side of the body from an end: the bottom edge, the body edge and the shoulder. */
 const sideOf = (s: Shape, N: number): Corner[] => [
-  { id: 'sill', at: [N - g(s, 'sill.in'), FLOOR], round: g(s, 'sill.round'), top: ROUND.sill }, { id: 'edge', at: [N, g(s, 'edge.y')], round: g(s, 'edge.round'), top: ROUND.line }, { id: 'shoulder', at: [N - g(s, 'shoulder.in'), g(s, 'shoulder.y')], round: g(s, 'shoulder.round'), top: ROUND.line },
+  { id: 'sill', at: [N - g(s, 'sill.in'), FLOOR], round: g(s, 'sill.round'), top: ROUND.sill }, { id: 'edge', at: [N, g(s, 'edge.y')], round: g(s, 'edge.round'), top: ROUND.line }, { id: 'shoulder', at: [N - g(s, 'shoulder.in'), g(s, 'shoulder.y')], round: g(s, 'shoulder.round'), top: (turn) => Math.min(ROUND.line, ROUND.shoulder / Math.tan((Math.max(turn, 0.1) * Math.PI) / 360)) },
 ]
 /** The corners over the shoulder have one radius, like a ball that rolls inside the roof: it passes over the short lines that it can't touch. `l` goes from the shoulder to the top of the roof. */
 function rolled(l: readonly XY[], r: number, first: number): XY[] | null {
@@ -514,13 +518,15 @@ function rolled(l: readonly XY[], r: number, first: number): XY[] | null {
 }
 /** The corners of the roof from an end, and their radius now and with a 10. `l` starts at the shoulder. */
 function roofCorners(s: Shape, l: readonly XY[]): { corners: Corner[]; radius: Radius } {
-  const bare = l.filter((q, i) => { const [a, b] = [l[i - 1], l[i + 1]]; return !a || !b || offLine(a, q, b) > 0.02 }), long = dist(bare[0], bare[1]), edge: XY = [maxWide(s), g(s, 'edge.y')]
-  // The roof and the shoulder have one half each of the line between them. A straight shoulder needs nothing.
-  const straight = offLine(edge, bare[0], bare[1]) < 0.02, first = straight ? long : long / 2, fits = (r: number) => rolled(bare, r, first), r = g(s, 'roofCorner.round') / 10
+  // A node that stands on the shoulder, or almost, is the same corner.
+  const apart = (px: number) => l.filter((q, i) => !i || i === l.length - 1 || dist(q, l[0]) > px), close = apart(5), sharp = apart(g(s, 'roofCorner.round') || g(s, 'shoulder.round') ? 5 : 0.05)
+  const bare = close.filter((q, i) => { const [a, b] = [close[i - 1], close[i + 1]]; return !a || !b || offLine(a, q, b) > 0.02 }), long = dist(bare[0], bare[1]), edge: XY = [maxWide(s), g(s, 'edge.y')]
+  // The shoulder keeps a short piece of the line between them. A straight shoulder needs nothing.
+  const straight = offLine(edge, bare[0], bare[1]) < 0.02, first = straight ? long : long - Math.min(long / 2, ROUND.shoulder), fits = (r: number) => rolled(bare, r, first), r = g(s, 'roofCorner.round') / 10
   let [a, b] = [0, ROUND.line as number]
   if (fits(b)) a = b; else for (let i = 0; i < 9; i++) { const m = (a + b) / 2; if (fits(m)) a = m; else b = m }
-  const now = a * r, q = r ? (fits(now) ?? bare) : l
-  return { corners: q.slice(1).map((at, i) => ({ id: `roofCorner.${i}`, at, round: r ? 10 : 0, top: now, ...(i || straight ? {} : { keeps: Math.max(0, dist(q[0], at) - first) }) })), radius: { now, most: a, turn: 90 } }
+  const now = a * r, q = r ? (fits(now) ?? bare) : sharp
+  return { corners: q.slice(1).map((at, i) => ({ id: `roofCorner.${i}`, at, round: r ? 10 : 0, top: now, ...(i || straight ? {} : { keeps: Math.max(0, dist(q[0], at) - long + first) }) })), radius: { now, most: a, turn: 90 } }
 }
 /** Both halves of the car from an end, from the left bottom edge to the right one. `names[i]` is the line after corner i. */
 function bothHalves(s: Shape, half: Corner[], names: (string | undefined)[] = []) {
@@ -534,6 +540,10 @@ const noFlat = (l: { at: XY; cabin: boolean }[]) => l.reduce<typeof l>((kept, q,
 function endView(car: Shape, rear: boolean): Drawn {
   const s = roofSides(car), d = archOf(s), W = maxWide(s), [base, roof] = rear ? ['glassEnd', 'roofEnd'] : ['cowl', 'roofStart'], ids = SEEN[rear ? 'rear' : 'front'], up = noFlat(upperLine(s)), base0 = Math.min(s['cowl.y'], s['glassEnd.y']) + 0.1, { corners } = roofCorners(s, up.map((q) => q.at))
   const outline = bothHalves(s, [...sideOf(s, W), ...corners], [undefined, undefined, ...corners.map(({ at }, i) => (corners.length === up.length - 1 ? up[i + 1].cabin : at[1] > base0) ? `cabin.${i}` : undefined)])
+  // A round window also curves from here: its sides go down, and its middle stays still. What stands in front of it goes down with it, so it never covers the glass.
+  const bow = bowOf(s, rear), fall = bow.base * 0.5, fallTop = bow.roof * 0.5, under = (k: string) => g(s, `${base}.y`) - g(s, `${k}.y`)
+  const drop = (k: string) => (k === base ? fall : k === roof ? fallTop : (rear ? ['trunk', 'tailTop'] : ['hood', 'hoodFront']).includes(k) && under(k) >= 0 ? Math.max(0, fall - under(k)) : 0)
+  const sideAt = (k: string): XY => { const [z, y] = endPoint(s, k); return [z, y - drop(k)] }
   const [q, r] = paneOf(s, base, roof), highest = Math.max(...outline.line.map((a) => a[1])), tall = outline.line.map(([a, b]): XY => [b, a])
   const keep = (l: XY[], less = 0) => within(l, 1, (y) => wideAt(tall, clamp(y, FLOOR, highest - 0.01)) - less)
   /** A line across the car. Over the windows, its middle is higher than its sides. */
@@ -543,13 +553,13 @@ function endView(car: Shape, rear: boolean): Drawn {
   // A part in front hides what is lower behind it.
   let high = -1; const seen = Object.fromEntries(ids.map((k) => { const y = g(car, `${k}.y`), open = y >= high - 0.5; high = Math.max(high, y); return [k, open] }))
   return {
-    outline, extra: [], glass: [keep([...level(r.z, r.y, (d * (r.y - q.y)) / (g(s, `${roof}.y`) - q.y || 1)).reverse(), [-q.z, q.y], [q.z, q.y]], Math.min(g(s, 'frontPillar.size'), RIM.top))],
+    outline, extra: [], glass: [keep([...level(r.z, r.y - fallTop, fallTop + (d * (r.y - q.y)) / (g(s, `${roof}.y`) - q.y || 1)).reverse(), ...level(q.z, q.y - fall, fall)], Math.min(g(s, 'frontPillar.size'), RIM.top))],
     lines: [
       ...(W - N > 0.5 ? [1, -1].map((m) => ({ d: section(N).map(([a, c]) => [a * m, c] as XY) })) : []),
       // The bend of the body, behind the wheels.
       ...(W - M > 0.5 ? [1, -1].map((m) => ({ d: section(M).map(([a, c]) => [a * m, c] as XY), id: 'edge.line', thin: true })) : []),
-      ...[...ids].sort((a, c) => +seen[a] - +seen[c]).map((k) => { const [z, y] = endPoint(s, k); return { d: keep(level(z, y, /^roof/.test(k) ? d : 0)), id: `${k}.across`, hidden: !seen[k] } }),
-      ...pairs(ids.filter((k) => seen[k])).flatMap(([a, c]) => { const [u, v] = [endPoint(s, a), endPoint(s, c)]; return [1, -1].map((m) => ({ d: keep([[u[0] * m, u[1]], [v[0] * m, v[1]]]), zone: between(a, c) })) }),
+      ...[...ids].sort((a, c) => +seen[a] - +seen[c]).map((k) => { const [z, y] = sideAt(k); return { d: keep(level(z, y, drop(k) + (/^roof/.test(k) ? d : 0))), id: `${k}.across`, hidden: !seen[k] } }),
+      ...pairs(ids.filter((k) => seen[k])).flatMap(([a, c]) => { const [u, v] = [sideAt(a), sideAt(c)]; return [1, -1].map((m) => ({ d: keep([[u[0] * m, u[1]], [v[0] * m, v[1]]]), zone: between(a, c) })) }),
     ],
   }
 }

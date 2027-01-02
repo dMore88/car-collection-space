@@ -7,8 +7,8 @@ export const WALL = 250
 export const GAP = { area: 2, arch: 10 } as const
 
 export type AreaId = 'motor' | 'cockpit' | 'trunk'
-export type Stop = AreaId | 'wheel' | 'box' | 'tall' | 'end' | 'hood' | 'window' | 'body' | 'tail'
-export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', window: 'smallest size of the side window', tail: 'the line of the trunk', body: 'the windows need a wider body here' }
+export type Stop = AreaId | 'wheel' | 'box' | 'tall' | 'end' | 'hood' | 'roof' | 'window' | 'body' | 'tail'
+export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', roof: 'the line from the roof start to the roof end', window: 'smallest size of the side window', tail: 'the line of the trunk', body: 'the windows need a wider body here' }
 export const AREA_NAMES: Record<AreaId, string> = { motor: 'Motor', cockpit: 'Cockpit', trunk: 'Trunk' }
 export interface Area { id: AreaId; top: XY[]; foot: [XY, XY] }
 
@@ -131,6 +131,7 @@ export function reach(from: Shape, ask: Shape, held?: string, lifts = true): Sha
 export function stoppedBy(s: Shape, to: Shape, held?: string): Stop[] {
   const lead = held ?? heldIn(s, to), all = tidy(to, lead)
   if (free(all) && (lead === 'cowl' || lead === 'hood') && all[`${lead}.y`] > Math.max(to[`${lead}.y`], boxOf(all, lead)[2]) + 0.05) return ['hood']
+  if (free(all) && lead === 'roof' && all['roof.y'] > Math.max(to['roof.y'], boxOf(all, 'roof')[2]) + 0.05) return ['roof']
   if (free(all)) {
     const past = (k: string) => Math.abs((all[k] ?? 0) - (to[k] ?? 0)) > 3, side = REACH[lead ?? ''] && Math.hypot(all[`${lead}.x`] - to[`${lead}.x`], all[`${lead}.y`] - to[`${lead}.y`]) > 3
     return side || past(`${lead}.z`) || past(`${lead}.in`) || (lead === 'shoulder' && past('shoulder.y')) || (lead === 'edge' && (past('edge.y') || past('edge.x'))) ? ['end'] : []

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { areaEnd, areaTop, WALL, WINDOW, changeSize, reach, smallest, stoppedBy, stopsOf } from './areas'
-import { beside, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SIZES, SMALL, WINDOW_FIELDS, boxOf, draw, floorOf, isRound, join, limitsOf, maxWide, measureOf, roomOf, sizeOf, tidy, topOf, radiusOf, ROUND, touching, windowLine, windowOf, zoneOf, type Shape, type XY } from './model'
+import { beside, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SIZES, SMALL, WINDOW_FIELDS, boxOf, draw, floorOf, isRound, join, limitsOf, maxWide, measureOf, roomOf, sizeOf, tidy, topOf, radiusOf, roofLow, ROUND, touching, windowLine, windowOf, zoneOf, type Shape, type XY } from './model'
 const turns = (l: XY[]) => { const q = l.filter((a, i) => !i || Math.hypot(a[0] - l[i - 1][0], a[1] - l[i - 1][1]) > 0.02); let [m, n] = [0, 0]; for (let i = 1; i < q.length - 1; i++) { const u = [q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]], v = [q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]]; const t = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; if (t > 0) m += t; else n -= t } return [m, n] }
 const fields = [...HANDLES.flatMap((h) => h.fields), ...WINDOW_FIELDS]
 const starts: [string, Shape][] = [['boxy', BOXY], ['coupe', COUPE], ['small boxy', changeSize(BOXY, 'small')], ['small coupe', changeSize(COUPE, 'small')], ['my small car', SMALL]]
@@ -63,14 +63,14 @@ it.each(starts)('the hood front takes the hood and the windshield base up, and l
   start = drive(start, [['roof', start['roof.x'], 240], ['roofStart', start['roofStart.x'], 240], ['roofEnd', start['roofEnd.x'], 240]])
   const x = start['hoodFront.x'], H = SIZES[sizeOf(start)].high.hood, up = drive(start, [['hoodFront', x, 200]]), down = drive(up, [['hoodFront', x, 140]])
   expect([up['hoodFront.y'], up['hood.y'], up['cowl.y']]).toEqual([H, H, H]); expect([down['hoodFront.y'], down['hood.y'], down['cowl.y']]).toEqual([140, H, H])
-  expect(PUSHED.every((k) => up[k] === H)).toBe(true)
+  expect(PUSHED.filter((k) => k !== 'roof.y').every((k) => up[k] === H)).toBe(true)
   const low = { ...up, 'cowl.y': 150 }, s = reach(up, low, 'cowl'); expect(s['cowl.y']).toBe(H); expect(stoppedBy(s, low, 'cowl')).toEqual(['hood'])
 })
 it.each(starts)('the hood never goes down to the windshield, for any drag: %s', (_, start) => {
   for (const h of OUTLINE) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400], [200, 150]] as XY[]) { const s = drive(start, [[h, ...to]]); expect(s['hood.y'], h).toBeGreaterThanOrEqual(s['hoodFront.y']); expect(s['cowl.y'], h).toBeGreaterThanOrEqual(s['hood.y']) }
 })
-it.each(starts)('every node moves alone in its box, except the hood: %s', (_, start) => {
-  const pushed: Record<string, string[]> = { hoodFront: ['hood', 'cowl'], hood: ['cowl'], cowl: ['hood'] }
+it.each(starts)('every node moves alone in its box, except the hood and the ends of the roof: %s', (_, start) => {
+  const pushed: Record<string, string[]> = { hoodFront: ['hood', 'cowl'], hood: ['cowl'], cowl: ['hood'], roofStart: ['roof'], roofEnd: ['roof'] }
   for (const h of OUTLINE) for (const to of [[0, 0], [800, 0], [0, 400], [800, 400]] as XY[]) {
     const s = drive(start, [[h, ...to]])
     for (const k of OUTLINE) if (k !== h && !pushed[h]?.includes(k)) expect([s[`${k}.x`], s[`${k}.y`]], `${h} moved ${k}`).toEqual([start[`${k}.x`], start[`${k}.y`]])
@@ -81,7 +81,7 @@ it.each(starts)('the longest car of each size: %s', (_, start) => {
   expect(long(s)).toBe(to - from); for (const k of ['roofStart', 'roof', 'roofEnd']) expect(s[`${k}.y`]).toBeGreaterThan(top - 1); expect(s['hoodFront.y']).toBe(high.hood); expect(s['tailTop.y']).toBe(high.trunk); expect(stopsOf(s)).toEqual([])
 })
 it.each(starts)('the shortest car of each size: %s', (_, start) => {
-  const { front, rear, trunk } = SIZES[sizeOf(start)], s = drive(start, [['hoodFront', start['hoodFront.x'], 127], ['hood', 150, 100], ['cowl', 250, 100], ['glassEnd', 510, 100], ['roof', 380, 100], ['roofStart', 330, 100], ['roofEnd', 430, 200], ['frontBumper', 200, 90], ['rearBumper', 400, 90]])
+  const { front, rear, trunk } = SIZES[sizeOf(start)], s = drive(start, [['hoodFront', start['hoodFront.x'], 127], ['hood', 150, 100], ['cowl', 250, 100], ['glassEnd', 510, 100], ['roof', 380, 100], ['roofStart', 330, 100], ['roofEnd', 430, 200], ['roof', 380, 100], ['frontBumper', 200, 90], ['rearBumper', 400, 90]])
   expect(long(s)).toBe(rear - front + trunk + 74); expect(stopsOf(s)).toEqual([])
 })
 it.each(starts)('the roof is never taller than 40% of the length: %s', (_, start) => {
@@ -293,8 +293,8 @@ it('the page knows which node is in the way, along the car', () => {
 const rounds = [...new Set(HANDLES.flatMap((h) => h.fields).map((f) => f.key).filter(isRound))], withAll = (s: Shape, v: number): Shape => ({ ...s, ...Object.fromEntries(rounds.map((k) => [k, v])) })
 it('every roundness goes from 0 to 10, and a 10 never passes its top in px', () => {
   for (const f of HANDLES.flatMap((h) => h.fields).filter((f) => isRound(f.key))) expect([f.min, f.max], f.key).toEqual([0, 10])
-  expect(ROUND).toEqual({ line: 200, chin: 20, sill: 20, corner: 30, glass: 20, arch: 10 })
-  const top = (k: string) => (/Chin/.test(k) ? 20 : k === 'sill.round' ? 20 : /Window|windshield/.test(k) ? 20 : k === 'roofMiddle.round' ? 10 : 200)
+  expect(ROUND).toEqual({ line: 200, chin: 20, sill: 20, corner: 30, glass: 20, arch: 10, shoulder: 25 })
+  const top = (k: string) => (/Chin/.test(k) ? 20 : k === 'sill.round' ? 20 : /Window|windshield/.test(k) ? 20 : k === 'roofMiddle.round' ? 10 : /roundZ|Wheel/.test(k) ? Infinity : 200)
   for (const [n, s] of starts) for (const k of rounds) for (const v of [0, 4, 10]) { const r = radiusOf({ ...s, [k]: v }, k); expect(r.most, `${n} ${k}`).toBeLessThanOrEqual(top(k) + 1e-6); expect(r.now, `${n} ${k} ${v}`).toBeCloseTo((r.most * v) / 10, 5) }
   for (const k of ['frontCorner.round', 'rearCorner.round']) expect(radiusOf(withAll(BOXY, 10), k).now).toBeCloseTo(30, 5)
 })
@@ -306,7 +306,8 @@ it('each roundness changes its own view, and never moves a node', () => {
     const s = sharp({ ...COUPE, 'edge.z': 145 }), t = tidy({ ...s, [k]: 10 }), [a, b] = [seen(s), seen(t)], id = k.split('.')[0], changed = a.map((q, i) => q !== b[i])
     for (const q of Object.keys(s)) expect(t[q], k).toBe(s[q])
     const top = k === 'edge.roundZ' || /Wheel|Corner|Window|windshield/.test(k) && id !== 'roofCorner', face = ['shoulder', 'edge', 'sill', 'roofMiddle', 'roofCorner'].includes(id) && !top
-    expect(changed[0], `${k} side`).toBe(!top && !face); if (face) expect([changed[1], changed[2], changed[3]], k).toEqual([true, true, false]); if (top) expect([changed[1], changed[2], changed[3]], k).toEqual([false, false, true])
+    expect(changed[0], `${k} side`).toBe(!top && !face); if (face) expect([changed[1], changed[2], changed[3]], k).toEqual([true, true, false]); // A round window also curves from its own end.
+    if (top) expect([changed[1], changed[2], changed[3]], k).toEqual([id === 'windshield', id === 'rearWindow', true])
   }
 })
 it('the middle of the roof and of the windows stays still, and the sides move', () => {
@@ -328,5 +329,31 @@ it('the roundest car of any shape is smooth, and it stops at the areas', () => {
       expect(stopsOf(q), `${r}`).toEqual([])
       for (const d of all(q)) { for (const [k, l] of Object.entries(d.outline.corners)) expect(Math.min(...turns(l)), `${r} ${k}`).toBeLessThan(2); for (const n of [...d.outline.line, ...d.lines.flatMap((x) => x.d), ...d.glass.flat()].flat()) expect(Number.isFinite(n), `${r}`).toBe(true) }
     }
+  }
+})
+
+it.each(starts)('the roof never hangs under its two ends: they push it up, and it stays there: %s', (_, start) => {
+  const low = drive(start, [['roof', start['roof.x'], 0]]); expect(low['roof.y']).toBeGreaterThanOrEqual(roofLow(low) - 0.01); expect(low['roof.y']).toBeLessThan(Math.max(roofLow(low), boxOf(low, 'roof')[2]) + 0.7)
+  if (roofLow(low) > boxOf(low, 'roof')[2] + 1) expect(stoppedBy(low, { ...low, 'roof.y': 0 }, 'roof')).toEqual(['roof'])
+  const up = drive(low, [['roofStart', low['roofStart.x'], 400], ['roofEnd', low['roofEnd.x'], 400]]); expect(up['roof.y']).toBeGreaterThanOrEqual(roofLow(up) - 0.01); expect(stopsOf(up)).toEqual([])
+  const down = drive(up, [['roofStart', up['roofStart.x'], 0]]); expect(down['roof.y']).toBe(up['roof.y'])
+})
+it('the shoulder is round only around itself: the roof and the bottom stay, in any car', () => {
+  const wide = (l: readonly XY[], y: number) => Math.max(0, ...l.slice(1).map((b, i) => { const a = l[i]; return (a[1] - y) * (b[1] - y) > 0 || a[1] === b[1] ? 0 : a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) }))
+  for (const [n, start] of starts) for (const z of [0, 10, 20]) for (const corner of [0, 10]) {
+    const s = reach(start, { ...start, 'shoulder.in': z, 'roofCorner.round': corner }), [a, b] = [0, 10].map((k) => draw({ ...s, 'shoulder.round': k }, 'front').outline.line), y = s['shoulder.y'], top = Math.max(s['roofStart.y'], s['roof.y'], s['roofEnd.y'])
+    for (let h = 36; h < top - 1; h += 3) if (Math.abs(h - y) > 27) expect(Math.abs(wide(a, h) - wide(b, h)), `${n} ${z} ${corner} at ${h}`).toBeLessThan(0.3)
+    // The roof corners keep their own roundness when the shoulder moves in.
+    expect(radiusOf(s, 'roofCorner.round').most, `${n} ${z}`).toBeGreaterThan(15)
+    expect(radiusOf({ ...s, 'shoulder.round': 10 }, 'roofCorner.round').most).toBeCloseTo(radiusOf({ ...s, 'shoulder.round': 0 }, 'roofCorner.round').most, 5)
+  }
+})
+it('you can see the roundness of the body edge from above', () => {
+  for (const [n, s, least] of [['coupe', sharp(COUPE), 2.5], ['deep bend', hold(BOXY, 'edge', 'top', [360, 0])[0], 10]] as const) { const l = draw({ ...s, 'edge.roundZ': 10 }, 'top').outline.line.filter((q) => q[1] > 0), at = Math.min(...l.filter((q) => Math.abs(q[0] - s['edge.x']) < 30).map((q) => q[1])); expect(at - s['edge.z'], n).toBeGreaterThan(least) }
+})
+it('a round window also curves from the front and the rear: the middle stays and the sides go down', () => {
+  for (const [v, k, base] of [['front', 'windshield', 'cowl'], ['rear', 'rearWindow', 'glassEnd']] as const) for (const [n, c] of flats) {
+    const line = (r: number) => draw({ ...c, [`${k}.round`]: r }, v).lines.find((l) => l.id === `${base}.across`)!.d, l = line(10), y = c[`${base}.y`]; expect(new Set(line(0).map((q) => q[1])).size, n).toBe(1)
+    expect(Math.max(...l.map((q) => q[1])), n).toBeCloseTo(y, 3); expect(l[0][1], n).toBeCloseTo(y - 10, 3)
   }
 })

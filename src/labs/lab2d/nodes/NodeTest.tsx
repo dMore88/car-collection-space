@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
 import { AREA_NAMES, STOP_NAMES, WALL, areaEnd, areaPath, areaTop, changeSize, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, beside, BOX, BOXY, COUPE, FLOOR, HANDLES, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, clamp, draw, endsOf, floorOf, bodyLine, isRound, limitsOf, radiusOf, maxWide, measureOf, placeOf, roomOf, sizeOf, spanOf, touching, wheels, widthsOf, zoneOf, type Field, type Handle, type Radius, type Shape, type Size, type ViewId, type XY, type Zone } from './model'
+import { ARCH_FOOT, beside, BOX, BOXY, COUPE, FLOOR, HANDLES, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, clamp, draw, endsOf, floorOf, bodyLine, isRound, limitsOf, radiusOf, measureOf, placeOf, roomOf, sizeOf, spanOf, touching, wheels, widthsOf, zoneOf, type Field, type Handle, type Radius, type Shape, type Size, type ViewId, type XY, type Zone } from './model'
 
 const BLUE = '#3b5bdb'
 /** The lines and the nodes of each part, darker than its area. The side of the body is black, and orange in the hand. */
@@ -13,6 +13,8 @@ const VIEWS: { id: ViewId; title: string; axes: string; note: string; x: number;
   { id: 'side', title: 'Side', axes: 'X, Y', note: 'length × height of each box', x: 98, y: 430 }, { id: 'front', title: 'Front', axes: 'Z, Y', note: 'how far each side moves', x: 1284, y: 430 },
   { id: 'top', title: 'Top', axes: 'X, Z', note: 'how far each side moves', x: 98, y: 718 }, { id: 'rear', title: 'Rear', axes: 'Z, Y', note: 'how far each side moves', x: 1284, y: 850 },
 ]
+/** A wheel from the front: how wide it is, and how far it stands inside the body. */
+const TIRE = { wide: 32, in: 4 } as const
 const SHEET = { wide: 1565, high: 905 } as const
 const spot = (v: ViewId) => VIEWS.find((q) => q.id === v)!
 /** Moves numbers apart until each one has room for its label. */
@@ -51,7 +53,9 @@ const titles = (h: Handle) => Object.keys(h.at).map((v) => spot(v as ViewId).tit
 /** What the roundness does in px, in plain words. */
 const roundWords = (key: string, r: Radius) => {
   const px = (n: number) => `${Math.round(n)} px`, [id] = key.split('.'), what = id === 'windshield' || id === 'rearWindow' ? 'the sides go back' : id === 'roofMiddle' ? 'the sides go down' : 'radius'
-  return r.turn < 2 ? 'The line is almost straight here, so you see no change.' : `Now: ${what} ${px(r.now)}. A 10 is ${px(r.most)}${what === 'radius' && r.most < 19.5 ? ', because the lines next to it are short' : ''}.`
+  // The side of the body has a very long radius, so here the px say how far the line moves.
+  if (r.turn >= 0.5 && (key === 'edge.roundZ' || id === 'frontWheel' || id === 'rearWheel')) { const moves = (n: number) => `${(n * (1 / Math.cos((r.turn * Math.PI) / 360) - 1)).toFixed(1)} px`; return `Now: the line moves ${moves(r.now)}. A 10 is ${moves(r.most)}.` }
+  return r.turn < 2 ? 'The line is almost straight here, so you see no change.' : `Now: ${what} ${px(r.now)}. A 10 is ${px(r.most)}${what === 'radius' && r.most < 19.5 && id !== 'shoulder' ? ', because the lines next to it are short' : ''}.`
 }
 function Row({ field, value, onChange, round }: { field: Field; value: number; onChange: (v: number) => void; round?: Radius }) {
   // A width is the whole car, from one side to the other, and the data keeps one half.
@@ -238,7 +242,8 @@ export function NodeTest() {
                 <text x={id === 'side' || flat ? 0 : -180} y={id === 'side' ? -408 : flat ? -256 : id === 'front' ? -408 : -322} fontSize="14" fontWeight="600" fill="#171717">{title} ({axes})<tspan fontWeight="400" fill="#525252">: {note}</tspan></text>
                 {!flat && <line x1={id === 'side' ? 0 : -180} x2={id === 'side' ? BOX.long : 180} stroke="#a3a3a3" />}
                 {flat && <line x1={0} x2={BOX.long} stroke="#d4d4d4" strokeDasharray="8 4 2 4" />}
-                {(id === 'front' || id === 'rear') && [-1, 1].map((m) => <rect key={m} x={m * (maxWide(shape) - 32) - 15} y={-100} width={30} height={100} rx={5} fill="#fff" stroke="#525252" />)}
+                {/* The wheels stand at the side of the body, and they move with its width. */}
+                {(id === 'front' || id === 'rear') && [-1, 1].map((m) => <rect key={m} data-wheel={`${id}:${m}`} x={m * (shape[id === 'front' ? 'frontWheel.z' : 'rearWheel.z'] - TIRE.in - TIRE.wide / 2) - TIRE.wide / 2} y={-100} width={TIRE.wide} height={100} rx={5} fill="#fff" stroke="#525252" />)}
                 <path d={path(id === 'side' ? bodyLine(shape, d.outline.line) : d.outline.line) + 'Z'} fill="#fff" />
                 {d.glass.map((l, i) => <path key={i} d={path(l) + 'Z'} fill="#ececec" stroke={LINES.cabin} strokeWidth="1.1" strokeLinejoin="round" />)}
                 {d.lines.map((l, i) => <path key={i} d={path(l.d)} fill="none" stroke={l.zone ? LINES[l.zone] : l.id ? colorOf(l.id) : '#171717'} strokeOpacity={l.thin || l.hidden ? 0.5 : 1} strokeWidth={l.thin || l.hidden ? 0.8 : 1.1} strokeDasharray={l.hidden ? '4 3' : undefined} strokeLinejoin="round" />)}
