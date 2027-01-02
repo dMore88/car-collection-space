@@ -234,7 +234,7 @@ export function zoneOf(name: string): Zone {
   const id = name.replace(/'$/, ''), line = (OUTLINE_LINES as readonly string[]).indexOf(id), node = (OUTLINE as readonly string[]).indexOf(id.replace('.across', ''))
   if (line >= 0) return between(OUTLINE[line], OUTLINE[line + 1])
   if (node >= 0) return node < 5 ? 'front' : node < 10 ? 'cabin' : 'tail'
-  return /^(fender|front\.)/.test(id) ? 'front' : /^(quarter|rear\.)/.test(id) ? 'tail' : /^(cabinSide|roofSide|roofTop)$/.test(id) ? 'cabin' : 'body'
+  return /^(fender|front\.)/.test(id) ? 'front' : /^(quarter|rear\.)/.test(id) ? 'tail' : /^(cabin|roofTop)/.test(id) ? 'cabin' : 'body'
 }
 
 export interface Drawn { outline: Path; lines: { d: XY[]; zone?: Zone; id?: string; thin?: boolean; hidden?: boolean }[]; glass: XY[][]; extra: Path[] }
@@ -351,14 +351,39 @@ function topView(s: Shape): Drawn {
 const endPoint = (s: Shape, k: string): XY => [g(s, `${k}.z`), g(s, `${k}.y`)]
 /** The nodes you see from each end, from the nearest one to the roof. */
 const SEEN = { front: OUTLINE.slice(0, 8), rear: [...OUTLINE].slice(7).reverse() }
+/** The upper half of the car from its front or its rear: at each height, its widest point, from the shoulder to the top of the roof. Both ends of the roof count, so nothing wide is missing behind a narrow part. */
+function upperLine(s: Shape): { at: XY; cabin: boolean }[] {
+  const from: XY = [maxWide(s) - g(s, 'shoulder.in'), g(s, 'shoulder.y')], at = (k: string) => endPoint(s, k), deck = ['hoodFront', 'hood', 'cowl', 'glassEnd', 'trunk', 'tailTop']
+  const edges: { a: XY; b: XY; cabin: boolean }[] = [
+    ...[...pairs(CABIN), ['cowl', 'glassEnd']].map(([a, b]) => ({ a: at(a), b: at(b), cabin: true })),
+    ...[['hoodFront', 'hood'], ['hood', 'cowl'], ['glassEnd', 'trunk'], ['trunk', 'tailTop']].map(([a, b]) => ({ a: at(a), b: at(b), cabin: false })), ...deck.map((k) => ({ a: from, b: at(k), cabin: false })),
+  ]
+  const top = Math.max(...CABIN.map((k) => at(k)[1])), ys = new Set(edges.flatMap((e) => [e.a[1], e.b[1]]))
+  const cross = (e: (typeof edges)[number], y: number) => lerp(e.a[0], e.b[0], (y - e.a[1]) / (e.b[1] - e.a[1]))
+  for (const [i, e] of edges.entries()) for (const f of edges.slice(i + 1)) {
+    const [l, h] = [Math.max(Math.min(e.a[1], e.b[1]), Math.min(f.a[1], f.b[1])), Math.min(Math.max(e.a[1], e.b[1]), Math.max(f.a[1], f.b[1]))]
+    if (h - l < 0.02) continue
+    const [u, v] = [cross(e, l) - cross(f, l), cross(e, h) - cross(f, h)]
+    if (u * v < 0) ys.add(l + ((h - l) * u) / (u - v))
+  }
+  // The widest edge just over or just under a height. A step between them is a flat line: the top of a trunk or of a hood.
+  const widest = (y: number) => edges.filter((e) => Math.min(e.a[1], e.b[1]) <= y && Math.max(e.a[1], e.b[1]) >= y && Math.abs(e.a[1] - e.b[1]) > 1e-6).reduce<{ at: XY; cabin: boolean }>((m, e) => { const z = cross(e, y); return z > m.at[0] + 1e-6 || (e.cabin && z > m.at[0] - 1e-6) ? { at: [z, y], cabin: e.cabin } : m }, { at: [0, y], cabin: true })
+  const out = [{ at: from, cabin: false }]
+  for (const y of [...ys].filter((q) => q >= from[1] && q <= top).sort((a, b) => a - b)) for (const d of [-0.005, 0.005]) {
+    if ((d < 0 && y - from[1] < 0.02) || (d > 0 && top - y < 0.02)) continue
+    const q = widest(y + d), last = out[out.length - 1].at, p: XY = [q.at[0], y]
+    if (dist(last, p) > 0.05) out.push({ at: p, cabin: q.cabin })
+  }
+  // The flat top of the roof, when two nodes are the highest ones.
+  const flat = Math.max(...CABIN.map(at).filter((q) => top - q[1] < 0.02).map((q) => q[0])); if (dist(out[out.length - 1].at, [flat, top]) > 0.05) out.push({ at: [flat, top], cabin: true })
+  return out
+}
 function endView(s: Shape, rear: boolean): Drawn {
   const W = maxWide(s), [base, roof] = rear ? ['glassEnd', 'roofEnd'] : ['cowl', 'roofStart'], ids = SEEN[rear ? 'rear' : 'front']
-  const [b, t] = [endPoint(s, base), endPoint(s, roof)], top = ['roofStart', 'roof', 'roofEnd'].map((k) => endPoint(s, k)).reduce((m, q) => (q[1] > m[1] ? q : m)), over = top[1] > t[1] + 0.05
-  const half: Corner[] = [
-    { id: 'sill', at: [W - g(s, 'sill.in'), FLOOR] }, { id: 'edge', at: [W, g(s, 'edge.y')] }, { id: 'shoulder', at: [W - g(s, 'shoulder.in'), g(s, 'shoulder.y')] },
-    { id: base, at: [Math.min(b[0], W), b[1]] }, { id: roof, at: t }, ...(over ? [{ at: top }] : [])]
-  const left = half.map((c) => ({ ...c, id: c.id && `${c.id}'`, at: [-c.at[0], c.at[1]] as XY })), up = [{}, {}, {}, { id: 'cabinSide' }, ...(over ? [{ id: 'roofSide' }] : [])]
-  const outline = join([...left, ...[...half].reverse()], [...up.map((q) => (q.id ? { id: `${q.id}'` } : q)), { id: 'roofTop' }, ...[...up].reverse()])
+  const low: Corner[] = [{ id: 'sill', at: [W - g(s, 'sill.in'), FLOOR] }, { id: 'edge', at: [W, g(s, 'edge.y')] }], up = upperLine(s)
+  const half: Corner[] = [...low, ...up.map((q, i) => ({ at: q.at, id: i ? undefined : 'shoulder' }))]
+  const left = half.map((c) => ({ ...c, id: c.id && `${c.id}'`, at: [-c.at[0], c.at[1]] as XY })), sides = [undefined, undefined, ...up.slice(1).map((q, i) => (q.cabin ? `cabin.${i}` : undefined))]
+  const outline = join([...left, ...[...half].reverse()], [...sides.map((id) => ({ id: id && `${id}'` })), { id: 'roofTop' }, ...[...sides].reverse().map((id) => ({ id }))])
   const [q, r] = paneOf(s, base, roof)
   // The outline is the widest point of the car. When this end is narrower, its own body has a line too.
   const N = g(s, rear ? 'rearWheel.z' : 'frontWheel.z'), own: XY[] = [[N - g(s, 'sill.in'), FLOOR], [N, g(s, 'edge.y')], [N - g(s, 'shoulder.in'), g(s, 'shoulder.y')]]
@@ -373,8 +398,12 @@ function endView(s: Shape, rear: boolean): Drawn {
     ],
   }
 }
-/** The car from the front, without the details. */
-export const frontOutline = (s: Shape) => endView(s, false).outline
+/** The front of the cabin, where the cockpit has to fit. */
+export function frontOutline(s: Shape) {
+  const W = maxWide(s), [b, t] = [endPoint(s, 'cowl'), endPoint(s, 'roofStart')], top = ['roofStart', 'roof', 'roofEnd'].map((k) => endPoint(s, k)).reduce((m, q) => (q[1] > m[1] ? q : m))
+  const half: XY[] = [[W - g(s, 'sill.in'), FLOOR], [W, g(s, 'edge.y')], [W - g(s, 'shoulder.in'), g(s, 'shoulder.y')], b, t, ...(top[1] > t[1] + 0.05 ? [top] : [])], l = [...half.map(([z, y]) => [-z, y] as XY), ...[...half].reverse()]
+  return join(l.map((at) => ({ at })), l.slice(1).map(() => ({})))
+}
 export const draw = (s: Shape, v: ViewId): Drawn => (v === 'side' ? sideView(s) : v === 'top' ? topView(s) : endView(s, v === 'rear'))
 
 // ---- What you can hold ----
@@ -430,15 +459,12 @@ export function roomOf(s: Shape, h: Handle, v: ViewId): XY[] | null {
 }
 /** Wheels, the unit of the car: 100 px. */
 export const wheels = (px: number) => `${+(px / 100).toFixed(2)}x`
-/** How much space a node has, to read next to its box. The side view: how long and how high the box is. The others: the whole width of the car at this node, at its narrowest and at its widest. */
+/** The size of the box of a node, as you see it: length × height in the side view, and how far each side moves in the others. */
 export function measureOf(s: Shape, h: Handle, v: ViewId): string[] {
   const l = roomOf(s, h, v)
   if (!l) return []
-  const [xs, ys] = [l.map((q) => Math.abs(q[0])), l.map((q) => q[1])], size = (q: number[]) => Math.max(...q) - Math.min(...q)
-  if (v === 'side') return [`${+(size(xs) / 100).toFixed(2)} × ${wheels(size(ys))}`]
-  const q = v === 'top' ? ys : xs, wide = `${wheels(2 * Math.min(...q))} to ${wheels(2 * Math.max(...q))}`
-  const high = `${wheels(size(ys))} high`
-  return h.id === 'edge' ? [high] : h.id === 'shoulder' ? [wide, high] : [wide]
+  const size = (i: 0 | 1) => { const q = l.map((a) => a[i]); return Math.max(...q) - Math.min(...q) }, both = `${+(size(0) / 100).toFixed(2)} × ${wheels(size(1))}`
+  return [v === 'side' || h.id === 'shoulder' ? both : wheels(size(v === 'top' || h.id === 'edge' ? 1 : 0))]
 }
 /** The place of a node along the car and its height, to find it in the other views. */
 export const placeOf = (s: Shape, h: Handle): { x?: number; y?: number } => ({ x: (h.seen.side ?? h.seen.top)?.(s)[0], y: h.seen.side?.(s)[1] ?? h.seen.front?.(s)[1] })

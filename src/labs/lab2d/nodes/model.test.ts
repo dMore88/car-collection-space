@@ -150,7 +150,7 @@ it('in any order, nothing goes out of the body and every main node can move in',
   }
 })
 it('each part has its color: the front up to the windshield, the cabin and the tail', () => {
-  expect(['nose', 'hood.across', 'hoodHigh', 'fender.nose', 'cowl', 'windshield', "cabinSide'", 'glassEnd', 'rearGlass', 'trunkFront', 'trunk', 'quarter.rearChin', 'shoulder', 'doors', 'frontWheel'].map(zoneOf)).toEqual(['front', 'front', 'front', 'front', 'cabin', 'cabin', 'cabin', 'cabin', 'cabin', 'tail', 'tail', 'tail', 'body', 'body', 'body'])
+  expect(['nose', 'hood.across', 'hoodHigh', 'fender.nose', 'cowl', 'windshield', "cabin.1'", 'glassEnd', 'rearGlass', 'trunkFront', 'trunk', 'quarter.rearChin', 'shoulder', 'doors', 'frontWheel'].map(zoneOf)).toEqual(['front', 'front', 'front', 'front', 'cabin', 'cabin', 'cabin', 'cabin', 'cabin', 'tail', 'tail', 'tail', 'body', 'body', 'body'])
 })
 it.each(starts)('in the other views, every node stays in its box, and the roof, the cabin and the body keep their order: %s', (_, start) => {
   for (const h of HANDLES) for (const v of ['top', 'front', 'rear'] as const) if (h.at[v]) for (const to of [[0, 0], [800, 0], [0, 300], [800, 300], [-800, 300]] as XY[]) {
@@ -233,6 +233,21 @@ it('the page knows which main node stops a width', () => {
 })
 it('the measures say how much space each node has', () => {
   const m = (s: Shape, id: string, v: 'side' | 'top' | 'front' | 'rear') => measureOf(s, HANDLES.find((h) => h.id === id)!, v)
-  expect([m(BOXY, 'roof', 'top'), m(SMALL, 'roof', 'top'), m(BOXY, 'cowl', 'top'), m(BOXY, 'nose', 'front'), m(BOXY, 'rearBumper', 'rear')]).toEqual([['2x to 3.5x'], ['1.5x to 3x'], ['2.6x to 3.5x'], ['2x to 3.5x'], ['2.4x to 3.5x']])
-  expect(m(BOXY, 'nose', 'side')).toEqual(['0.48 × 0.2x']); expect(m(BOXY, 'edge', 'front')).toEqual(['0.4x high']); expect(m(BOXY, 'nose', 'top')).toEqual([])
+  // The same number as the box on the page: one side, from its widest to its narrowest.
+  expect([m(BOXY, 'roof', 'top'), m(SMALL, 'roof', 'top'), m(BOXY, 'cowl', 'top'), m(BOXY, 'nose', 'front'), m(BOXY, 'rearBumper', 'rear'), m(BOXY, 'frontWheel', 'top')].flat()).toEqual(['0.75x', '0.75x', '0.45x', '0.75x', '0.55x', '0.25x'])
+  expect([m(BOXY, 'nose', 'side'), m(BOXY, 'edge', 'front'), m(BOXY, 'shoulder', 'front'), m(BOXY, 'sill', 'front'), m(BOXY, 'nose', 'top')].flat()).toEqual(['0.48 × 0.2x', '0.4x', '0.2 × 0.27x', '0.2x'])
+})
+it('from the front and the rear, every node of the hood, the cabin and the trunk stands inside the outline', () => {
+  // The user's car: the roof start is wider than the roof end, and a part of it was missing in the rear view.
+  const wide = ['glassEnd', 'cowl', 'roofEnd'].reduce((q, k) => zTo(q, k, k === 'roofEnd' ? 115 : 130), BOXY as Shape), sag = drive(BOXY, [['roof', 400, 0]])
+  for (const [n, s] of [...starts, ['wide roof start', wide], ['low roof', sag], ['thin', ['cowl', 'shoulder'].reduce((q, k) => (k === 'cowl' ? zTo(q, k, 0) : hold(q, k, 'front', [0, 150])[0]), BOXY as Shape)]] as [string, Shape][]) for (const v of ends) {
+    const l = draw(s, v).outline.line, tops = l.map((q) => q[1])
+    expect(Math.max(...tops), n).toBeCloseTo(Math.max(s['roofStart.y'], s['roof.y'], s['roofEnd.y']), 1)
+    for (const k of ['hoodFront', 'hood', 'cowl', 'roofStart', 'roof', 'roofEnd', 'glassEnd', 'trunk', 'tailTop']) {
+      const y = s[`${k}.y`], out = Math.max(...l.slice(1).map((b, i) => { const a = l[i]; return y < Math.min(a[1], b[1]) - 0.02 || y > Math.max(a[1], b[1]) + 0.02 ? 0 : Math.abs(a[1] - b[1]) < 0.05 ? Math.max(a[0], b[0]) : a[0] + (b[0] - a[0]) * Math.min(1, Math.max(0, (y - a[1]) / (b[1] - a[1]))) }))
+      expect(s[`${k}.z`], `${n} ${v} ${k}`).toBeLessThanOrEqual(out + 0.3)
+    }
+  }
+  // And the rear of the user's car has no T: the cabin never gets wider on its way up.
+  const right = draw(wide, 'rear').outline.line.filter((q) => q[0] > 0 && q[1] >= wide['glassEnd.y']).sort((a, b) => a[1] - b[1]); for (let i = 1; i < right.length; i++) expect(right[i][0]).toBeLessThanOrEqual(right[i - 1][0] + 0.1)
 })

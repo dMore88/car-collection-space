@@ -10,8 +10,8 @@ const LINES: Record<Zone, string> = { front: '#1c36a8', cabin: '#196b2c', tail: 
 const colorOf = (id: string) => LINES[zoneOf(id)], litOf = (id: string) => (zoneOf(id) === 'body' ? '#c2410c' : colorOf(id))
 /** Where each view stands on the sheet: the middle of the car on the ground, or the center line for the top view. */
 const VIEWS: { id: ViewId; title: string; axes: string; note: string; x: number; y: number }[] = [
-  { id: 'side', title: 'Side', axes: 'X, Y', note: 'length × height of each box', x: 98, y: 430 }, { id: 'front', title: 'Front', axes: 'Z, Y', note: 'width of the face', x: 1284, y: 430 },
-  { id: 'top', title: 'Top', axes: 'X, Z', note: 'width of the long parts', x: 98, y: 718 }, { id: 'rear', title: 'Rear', axes: 'Z, Y', note: 'width of the tail', x: 1284, y: 850 },
+  { id: 'side', title: 'Side', axes: 'X, Y', note: 'length × height of each box', x: 98, y: 430 }, { id: 'front', title: 'Front', axes: 'Z, Y', note: 'how far each side moves', x: 1284, y: 430 },
+  { id: 'top', title: 'Top', axes: 'X, Z', note: 'how far each side moves', x: 98, y: 718 }, { id: 'rear', title: 'Rear', axes: 'Z, Y', note: 'how far each side moves', x: 1284, y: 850 },
 ]
 const SHEET = { wide: 1565, high: 905 } as const
 const spot = (v: ViewId) => VIEWS.find((q) => q.id === v)!
@@ -226,7 +226,7 @@ export function NodeTest() {
             const tag = active?.seen[id]?.(shape)
             return (
               <g key={id} transform={`translate(${x} ${y})`} ref={(el) => { groups.current[id] = el }}>
-                <text x={id === 'side' || flat ? 0 : -180} y={id === 'side' ? -408 : flat ? -256 : id === 'front' ? -408 : -310} fontSize="14" fontWeight="600" fill="#171717">{title} ({axes})<tspan fontWeight="400" fill="#525252">: {note}</tspan></text>
+                <text x={id === 'side' || flat ? 0 : -180} y={id === 'side' ? -408 : flat ? -256 : id === 'front' ? -408 : -322} fontSize="14" fontWeight="600" fill="#171717">{title} ({axes})<tspan fontWeight="400" fill="#525252">: {note}</tspan></text>
                 {!flat && <line x1={id === 'side' ? 0 : -180} x2={id === 'side' ? BOX.long : 180} stroke="#a3a3a3" />}
                 {flat && <line x1={0} x2={BOX.long} stroke="#d4d4d4" strokeDasharray="8 4 2 4" />}
                 {(id === 'front' || id === 'rear') && [-1, 1].map((m) => <rect key={m} x={m * (maxWide(shape) - 32) - 15} y={-100} width={30} height={100} rx={5} fill="#fff" stroke="#525252" />)}
@@ -247,11 +247,11 @@ export function NodeTest() {
                 )}
                 {id !== 'side' && show.areas && (
                   <g pointerEvents="none">
-                    {[...new Set([0, ...[spanOf(shape, 'roof')[0], ...widthsOf(shape)].flatMap((w) => [w, -w])])].map((w) => <line key={w} {...(flat ? { x1: 0, x2: BOX.long, y1: w, y2: w } : { x1: w, x2: w, y1: -275, y2: 0 })} stroke="#e03131" strokeWidth="0.6" strokeDasharray="4 4" />)}
+                    {[...new Set([0, ...[spanOf(shape, 'roof')[0], ...widthsOf(shape)].flatMap((w) => [w, -w])])].map((w) => <line key={w} {...(flat ? { x1: 0, x2: BOX.long, y1: w, y2: w } : { x1: w, x2: w, y1: -288, y2: 0 })} stroke="#e03131" strokeWidth="0.6" strokeDasharray="4 4" />)}
                     {least.filter((a) => flat || a.id === 'cockpit' || a.id === (id === 'front' ? 'motor' : 'trunk')).map((a) => <path key={a.id} d={path(flat ? areaTop(shape, a) : areaEnd(shape, a)) + 'Z'} fill={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} fillOpacity={stops.includes(a.id) ? 0.4 : 0.22} stroke={stops.includes(a.id) ? '#e03131' : COLORS[a.id]} strokeWidth="1" />)}
                   </g>
                 )}
-                {show.areas && (id === 'front' || id === 'rear') && [spanOf(shape, 'roof')[0], ...widthsOf(shape)].map((w) => <text key={w} x={w} y={-280} textAnchor="middle" fontSize="11" fill="#c92a2a">{wheels(2 * w)}</text>)}
+                {show.areas && (id === 'front' || id === 'rear') && [spanOf(shape, 'roof')[0], ...widthsOf(shape)].map((w) => <text key={w} x={w} y={-294} textAnchor="middle" fontSize="11" fill="#c92a2a">{wheels(2 * w)}</text>)}
                 {show.rooms && <g pointerEvents="none">{HANDLES.map((h) => { const l = roomOf(shape, h, id), on = h.id === active?.id; return l && <path key={h.id} d={path(l) + 'Z'} fill="#8a5a13" fillOpacity={on ? 0.4 : 0.14} stroke="#8a5a13" strokeOpacity={on ? 1 : 0.5} strokeWidth="0.8" /> })}</g>}
                 {show.measures && <g pointerEvents="none" fontSize={font}>{labelsOf(shape, id).map((l) => {
                   const on = l.h.id === active?.id, up = l.anchor === 'middle', y = -l.to[1] - (up ? 4 + font * 1.1 * (l.name.length + l.text.length - 1) : 2)
