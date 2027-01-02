@@ -1,5 +1,5 @@
 // The three areas inside the car: motor, cockpit and trunk. They never change their shape. The wheels hold them, and the car can't be smaller than them.
-import { BOX, BOXY, FLOOR, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outOfBody, outlineOf, resize, sizeOf, tidy, topOf, topOutline, type Shape, type Size, type XY } from './model'
+import { BOX, BOXY, FLOOR, REACH, SIZES, SMALL, WHEEL, boxOf, clamp, floorOf, frontOutline, outOfBody, outlineOf, resize, sizeOf, tidy, topOf, topOutline, windowOf, type Shape, type Size, type XY } from './model'
 
 /** The windshield line. The motor ends here, and the cockpit starts 10 px behind it. */
 export const WALL = 250
@@ -7,8 +7,8 @@ export const WALL = 250
 export const GAP = { area: 2, arch: 10 } as const
 
 export type AreaId = 'motor' | 'cockpit' | 'trunk'
-export type Stop = AreaId | 'wheel' | 'box' | 'tall' | 'end' | 'hood' | 'window' | 'body'
-export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', window: 'smallest height of the side window', body: 'the windows need a wider body here' }
+export type Stop = AreaId | 'wheel' | 'box' | 'tall' | 'end' | 'hood' | 'window' | 'body' | 'tail'
+export const STOP_NAMES: Record<Stop, string> = { motor: 'motor', cockpit: 'cockpit', trunk: 'trunk', wheel: 'wheel arch', box: 'box', tall: 'height, 40% of the length', end: 'limit of this node', hood: 'hood', window: 'smallest size of the side window', tail: 'the line of the trunk', body: 'the windows need a wider body here' }
 export const AREA_NAMES: Record<AreaId, string> = { motor: 'Motor', cockpit: 'Cockpit', trunk: 'Trunk' }
 export interface Area { id: AreaId; top: XY[]; foot: [XY, XY] }
 
@@ -89,6 +89,10 @@ export function stopsOf(s: Shape): Stop[] {
   // The bottom of the window goes from the windshield base to the rear window end.
   const belt = (x: number) => s['cowl.y'] + (s['glassEnd.y'] - s['cowl.y']) * clamp((x - s['cowl.x']) / (s['glassEnd.x'] - s['cowl.x']), 0, 1)
   if (['roofStart', 'roof', 'roofEnd'].some((k) => s[`${k}.y`] - belt(s[`${k}.x`]) < WINDOW[sizeOf(s)] - 0.05)) out.push('window')
+  else if (!windowOf(s)) out.push('window')
+  // The tail cut stays under the line of the trunk, so the lines of the tail never cross.
+  const t = clamp((s['tailCut.x'] - s['trunk.x']) / (s['tailTop.x'] - s['trunk.x'] || 1), 0, 1)
+  if (s['trunk.y'] + (s['tailTop.y'] - s['trunk.y']) * t < s['tailCut.y'] - 0.001) out.push('tail')
   return out
 }
 const free = (s: Shape) => !stopsOf(s).length
@@ -148,7 +152,7 @@ export function changeSize(from: Shape, size: Size): Shape {
     const first = tidy(q)
     if (free(first)) return first
     for (const id of roof) q[`${id}.y`] = up(s[`${id}.y`], Math.min(topOf(s), safe[`${id}.y`]), t)
-    for (const k of Object.keys(q)) if (/\.(z|in)$/.test(k)) q[k] = up(q[k], safe[k] ?? 0, t)
+    for (const k of Object.keys(q)) if (/\.(z|in|size)$/.test(k)) q[k] = up(q[k], safe[k] ?? 0, t)
     const all = tidy(q)
     if (free(all)) return all
   }

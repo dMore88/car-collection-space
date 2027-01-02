@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { DEFAULT_SETTINGS, buildCar } from '../map/shape'
 import { drawnMap } from '../map/views'
 import { AREA_NAMES, STOP_NAMES, WALL, areaEnd, areaPath, areaTop, changeSize, reach, smallest, stoppedBy, type AreaId, type Stop } from './areas'
-import { ARCH_FOOT, BOX, BOXY, COUPE, FLOOR, HANDLES, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, clamp, draw, endsOf, floorOf, limitsOf, maxWide, measureOf, placeOf, roomOf, sizeOf, spanOf, touching, wheels, widthsOf, zoneOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY, type Zone } from './model'
+import { ARCH_FOOT, beside, BOX, BOXY, COUPE, FLOOR, HANDLES, PUSHED, SMALL, WHEEL, WINDOW_FIELDS, clamp, draw, endsOf, floorOf, limitsOf, maxWide, measureOf, placeOf, roomOf, sizeOf, spanOf, touching, wheels, widthsOf, zoneOf, type Field, type Handle, type Shape, type Size, type ViewId, type XY, type Zone } from './model'
 
 const BLUE = '#3b5bdb'
 /** The lines and the nodes of each part, darker than its area. The side of the body is black, and orange in the hand. */
@@ -73,7 +73,7 @@ export function NodeTest() {
   const [show, setShow] = useState({ ghost: false, nodes: true, areas: true, rooms: true, measures: true })
   const [stops, setStops] = useState<Stop[]>([])
   /** The main nodes that stop a width, so the page says which one to move first. */
-  const [blocks, setBlocks] = useState<string[]>([])
+  const [blocks, setBlocks] = useState('')
   /** Sheet units in one pixel of the screen: the measures have the same size in every window. */
   const [unit, setUnit] = useState(1), sheet = useRef<SVGSVGElement>(null), font = Math.min(13, 10 * unit)
   const [snap, setSnap] = useState<{ view: ViewId; x?: number; y?: number } | null>(null)
@@ -88,10 +88,11 @@ export function NodeTest() {
   const save = (run: string) => { if (run !== last.current || !run) setPast((p) => [...p.slice(-60), shape]); last.current = run }
   /** Why this change stopped: an area, or a neighbor that is as wide, or the limit of the node. */
   const why = (next: Shape, to: Shape, id: string, held?: string) => {
-    const hit = stoppedBy(next, to, held), by = hit[0] === 'end' && (to[`${id}.z`] ?? 0) - (next[`${id}.z`] ?? 0) > 0.1 ? touching(next, id) : []
-    setBlocks(by.map((k) => HANDLES.find((h) => h.id === k)?.name ?? 'the line of the body')); setStops(by.length ? [] : hit)
+    const hit = stoppedBy(next, to, held), end = hit[0] === 'end', far = (k: string) => (to[`${id}.${k}`] ?? 0) - (next[`${id}.${k}`] ?? 0)
+    const out = end && far('z') > 0.1 ? touching(next, id) : [], by = out.length ? out : end && Math.abs(far('x')) > 0.1 ? beside(next, id, Math.sign(far('x'))) : []
+    setBlocks(by.length ? `${by.map((k) => HANDLES.find((h) => h.id === k)?.name ?? 'the line of the body').join(' and ')}. Move it ${out.length ? 'out ' : ''}first.` : ''); setStops(by.length ? [] : hit)
   }
-  const still = () => { setStops([]); setBlocks([]) }
+  const still = () => { setStops([]); setBlocks('') }
   const set = (key: string, v: number) => { save(key); const to = { ...shape, [key]: v }, next = reach(shape, to); why(next, to, key.split('.')[0]); setShape(next) }
   const undo = () => { last.current = ''; still(); setPast((p) => { if (p.length) setShape(p[p.length - 1]); return p.slice(0, -1) }) }
   const start = (id: keyof typeof starts) => { save(''); still(); setShape(id === 'boxy' ? boxes[sizeOf(shape)] : changeSize(starts[id], sizeOf(shape))); setPicked(null) }
@@ -206,7 +207,7 @@ export function NodeTest() {
 
       <section className="flex min-h-0 min-w-0 flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 px-4 py-2 text-xs">
-          <span className="tabular-nums">{wheels(size[0])} long, {wheels(size[1])} high, {wheels(size[2])} wide{blocks.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {blocks.join(' and ')}. Move it out first.</strong>}{stops.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {stops.map((k) => STOP_NAMES[k]).join(', ')}</strong>}</span>
+          <span className="tabular-nums">{wheels(size[0])} long, {wheels(size[1])} high, {wheels(size[2])} wide{blocks && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {blocks}</strong>}{stops.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {stops.map((k) => STOP_NAMES[k]).join(', ')}</strong>}</span>
           <span className="flex items-center gap-4">
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.areas} onChange={(e) => setShow((s) => ({ ...s, areas: e.target.checked }))} />Areas</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.rooms} onChange={(e) => setShow((s) => ({ ...s, rooms: e.target.checked }))} />Node boxes</label>

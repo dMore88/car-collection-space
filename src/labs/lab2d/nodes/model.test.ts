@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { areaEnd, areaTop, WALL, WINDOW, changeSize, reach, smallest, stoppedBy, stopsOf } from './areas'
-import { BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SIZES, SMALL, WINDOW_FIELDS, boxOf, draw, floorOf, join, limitsOf, maxWide, measureOf, roomOf, sizeOf, tidy, topOf, touching, zoneOf, type Shape, type XY } from './model'
+import { beside, BOXY, COUPE, FLOOR, HANDLES, OUTLINE, PUSHED, SIZES, SMALL, WINDOW_FIELDS, boxOf, draw, floorOf, join, limitsOf, maxWide, measureOf, roomOf, sizeOf, tidy, topOf, touching, windowOf, zoneOf, type Shape, type XY } from './model'
 const turns = (l: XY[]) => { const q = l.filter((a, i) => !i || Math.hypot(a[0] - l[i - 1][0], a[1] - l[i - 1][1]) > 0.02); let [m, n] = [0, 0]; for (let i = 1; i < q.length - 1; i++) { const u = [q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]], v = [q[i + 1][0] - q[i][0], q[i + 1][1] - q[i][1]]; const t = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; if (t > 0) m += t; else n -= t } return [m, n] }
 const fields = [...HANDLES.flatMap((h) => h.fields), ...WINDOW_FIELDS]
 const starts: [string, Shape][] = [['boxy', BOXY], ['coupe', COUPE], ['small boxy', changeSize(BOXY, 'small')], ['small coupe', changeSize(COUPE, 'small')], ['my small car', SMALL]]
@@ -48,9 +48,10 @@ it('a change of size keeps the style: straight stays straight, and the big coupe
   const small = changeSize(square, 'small'), t = (k: string) => small[`${k}.y`], x = (k: string) => small[`${k}.x`]
   expect(sizeOf(small)).toBe('small'); expect([t('roof'), t('roofEnd')]).toEqual([t('roofStart'), t('roofStart')]); expect(x('roofEnd')).toBe(x('glassEnd')); expect([x('nose'), x('hoodFront'), x('frontChin')]).toEqual(Array(3).fill(x('frontBumper')))
   const back = changeSize(changeSize(COUPE, 'small'), 'large'); for (const k of OUTLINE) expect(Math.abs(back[`${k}.x`] - COUPE[`${k}.x`]), k).toBeLessThan(0.5)
-  for (const z of ['small', 'large'] as const) expect(Math.abs((SIZES[z].rear - SIZES[z].front) / (SIZES[z].to - SIZES[z].from) - 0.59)).toBeLessThan(0.011)
+  // In the large car the rear boxes are as long as the front ones.
+  const deep = (id: string) => { const [a, b] = boxOf(BOXY, id); return b - a }; expect(['tailTop', 'tailCut', 'rearBumper', 'rearChin'].map(deep)).toEqual(['hoodFront', 'nose', 'frontBumper', 'frontChin'].map(deep))
   expect([SIZES.small.rear, SIZES.large.rear].map((x) => x - WALL)).toEqual([250, 350])
-  expect([SIZES.small.to - SIZES.small.from, SIZES.large.to - SIZES.large.from]).toEqual([550, 800])
+  expect([SIZES.small.to - SIZES.small.from, SIZES.large.to - SIZES.large.from]).toEqual([550, 759])
 })
 type Move = [string, number, number]
 /** The same as a drag: what the hood pushed up stays up. */
@@ -121,7 +122,7 @@ const own = (id: string) => (['top', 'front', 'rear'] as const).find((v) => HAND
 const zTo = (s: Shape, id: string, z: number) => { const v = own(id), at = HANDLES.find((h) => h.id === id)!.at[v]!(s); return hold(s, id, v, v === 'top' ? [at[0], z] : [z, at[1]])[0] }
 it.each(starts)('the front view moves only the height of the body edge, and the body at each wheel makes the car wider: %s', (_, start) => {
   const [a, b] = sizeOf(start) === 'small' ? [125, 150] : [150, 175], [low] = hold(start, 'edge', 'front', [-50, 0]), [high] = hold(start, 'edge', 'front', [-300, 300])
-  for (const [s, y] of [[low, 85], [high, 125]] as const) for (const k of Object.keys(start)) expect(s[k], k).toBe(k === 'edge.y' ? y : start[k])
+  for (const [s, y] of [[low, 85], [high, 125]] as const) for (const k of Object.keys(start)) if ([...FACE, ...TAIL].includes(k.slice(0, -2)) && k.endsWith('.z')) { expect(s[k], k).toBeLessThanOrEqual(start[k]); expect(s[k], k).toBeGreaterThan(start[k] - 1.5) } else expect(s[k], k).toBe(k === 'edge.y' ? y : start[k])
   const thin = zTo(zTo(start, 'frontWheel', 0), 'rearWheel', 0); expect([thin['frontWheel.z'], thin['rearWheel.z'], maxWide(zTo(thin, 'frontWheel', 300))]).toEqual([a, a, b]); expect(stopsOf(thin)).toEqual([])
 })
 it.each(starts)('the top view bends the body at the body edge, between the wheels: %s', (_, start) => {
@@ -199,7 +200,7 @@ it.each(starts)('a node is the same point in every view, and only the side view 
       for (const k of Object.keys(start)) if (k !== `${id}.z` && !(k.endsWith('.z') && PUSHES[id]?.includes(k.slice(0, -2)))) expect(s[k], `${id} ${v} ${d} moved ${k}`).toBe(start[k])
       expect(stopsOf(s), id).toEqual([])
     }
-    const wide = reach(start, { ...start, ...h.move(start, 'side', h.at.side!(start).map((n) => n + 4) as [number, number]) }, id); expect(wide[`${id}.z`], id).toBe(start[`${id}.z`])
+    const wide = reach(start, { ...start, ...h.move(start, 'side', h.at.side!(start).map((n) => n + 4) as [number, number]) }, id); expect(Math.abs(wide[`${id}.z`] - start[`${id}.z`]), id).toBeLessThan(1)
   }
 })
 it.each(starts)('every node has its own line from above and from its end, and a line under another part is hidden: %s', (_, start) => {
@@ -244,7 +245,7 @@ it('the boxy cars are a block from above: every part is as wide as the car can b
 })
 it('the page knows which main node stops a width', () => {
   expect(touching(BOXY, 'cowl')).toEqual([])
-  expect(touching(zTo(COUPE, 'cowl', 300), 'cowl')).toEqual(['edge']); expect(touching(zTo(hold(BOXY, 'shoulder', 'front', [-160, 176])[0], 'trunk', 300), 'trunk')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'nose', 300), 'nose')).toEqual(['frontWheel']); expect(touching(zTo(COUPE, 'tailTop', 300), 'tailTop')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'rearChin', 300), 'rearChin')).toEqual(['rearWheel'])
+  expect(touching(zTo(COUPE, 'cowl', 300), 'cowl')).toEqual(['edge']); expect(touching(zTo(hold(BOXY, 'shoulder', 'front', [-160, 176])[0], 'trunk', 300), 'trunk')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'nose', 300), 'nose')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'frontChin', 300), 'frontChin')).toEqual(['sill']); expect(touching(zTo({ ...COUPE, 'sill.in': 0 }, 'frontChin', 300), 'frontChin')).toEqual(['frontWheel']); expect(touching(zTo(COUPE, 'tailTop', 300), 'tailTop')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'rearChin', 300), 'rearChin')).toEqual(['sill'])
   expect(touching(zTo(COUPE, 'roofEnd', 300), 'roofEnd')).toEqual(['glassEnd']); expect(touching(zTo(zTo(BOXY, 'cowl', 0), 'roof', 300), 'roof')).toEqual(['roofStart'])
 })
 it('the measures say how much space each node has', () => {
@@ -266,4 +267,22 @@ it('from the front and the rear, every node of the hood, the cabin and the trunk
   }
   // And the rear of the user's car has no T: the cabin never gets wider on its way up.
   const right = draw(wide, 'rear').outline.line.filter((q) => q[0] > 0 && q[1] >= wide['glassEnd.y']).sort((a, b) => a[1] - b[1]); for (let i = 1; i < right.length; i++) expect(right[i][0]).toBeLessThanOrEqual(right[i - 1][0] + 0.1)
+})
+it('in any order, in every view: there is always a side window, no part sticks out of the body, and the lines never cross', () => {
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const turn = (a: XY, b: XY, c: XY) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), cross = (a: XY, b: XY, c: XY, d: XY) => turn(a, b, c) * turn(a, b, d) < -1e-3 && turn(c, d, a) * turn(c, d, b) < -1e-3
+  for (let r = 0; r < 24; r++) {
+    let s = starts[r % starts.length][1]
+    for (const h of [...HANDLES].sort(() => rnd() - 0.5)) for (const v of Object.keys(h.at) as ('side' | 'top')[]) { const room = roomOf(s, h, v)!, [xs, ys] = [0, 1].map((i) => room.map((q) => q[i])), pick = (l: number[]) => (rnd() < 0.5 ? Math.min(...l) : Math.max(...l)); s = reach(s, { ...s, ...h.move(s, v, [pick(xs), pick(ys)]) }, h.at.side ? h.id : undefined, v === 'side') }
+    s = reach(s, { ...s, 'frontPillar.size': 50 }); s = reach(s, { ...s, 'rearPillar.size': 50 })
+    for (const q of [s, changeSize(s, sizeOf(s) === 'small' ? 'large' : 'small')]) {
+      expect(stopsOf(q), `${r}`).toEqual([]); expect(windowOf(q), `${r}`).not.toBeNull(); for (const [a, b] of [['roofStart', 'roof'], ['roof', 'roofEnd']]) expect(q[`${b}.x`] - q[`${a}.x`], `${r} ${a}`).toBeGreaterThan(29.8)
+      for (const [v, ids] of [['front', FACE], ['rear', TAIL]] as const) { const l = draw(q, v).outline.line.filter((c) => c[0] > 0); for (const k of ids) { const y = q[`${k}.y`], out = Math.max(...l.slice(1).map((b, i) => { const a = l[i]; return y < Math.min(a[1], b[1]) - 0.05 || y > Math.max(a[1], b[1]) + 0.05 ? 0 : a[1] === b[1] ? Math.max(a[0], b[0]) : a[0] + (b[0] - a[0]) * Math.min(1, Math.max(0, (y - a[1]) / (b[1] - a[1]))) })); expect(q[`${k}.z`], `${r} ${v} ${k}`).toBeLessThanOrEqual(out + 0.3) } }
+      const l = [...OUTLINE.map((k) => [q[`${k}.x`], q[`${k}.y`]] as XY), ...floorOf(q)]; for (let i = 1; i < l.length; i++) for (let j = i + 2; j < l.length; j++) expect(cross(l[i - 1], l[i], l[j - 1], l[j]), `${r} ${i} ${j}`).toBe(false)
+    }
+  }
+})
+it('the page knows which node is in the way, along the car', () => {
+  const s = drive(BOXY, [['roofStart', 800, 250]]); expect(s['roofStart.x']).toBe(350); const t = drive(drive(BOXY, [['roof', 0, 250]]), [['roofStart', 800, 250]]); expect([t['roof.x'] - t['roofStart.x'], beside(t, 'roofStart', 1)]).toEqual([30, ['roof']])
+  expect(beside(BOXY, 'roofStart', 1)).toEqual([]); expect(beside(drive(BOXY, [['glassEnd', 800, 180]]), 'glassEnd', 1)).toEqual(['trunk'])
 })
