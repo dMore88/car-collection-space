@@ -116,13 +116,24 @@ it('any car fits in the other size', () => {
 const hold = (s: Shape, id: string, v: 'top' | 'front' | 'rear', at: XY) => { const to = { ...s, ...HANDLES.find((h) => h.id === id)!.move(s, v, at) }, q = reach(s, to); return [q, stoppedBy(q, to)] as const }
 /** The nodes that each one can push, and nothing else moves. */
 const ROOF = ['roofStart', 'roof', 'roofEnd'], UP = ['hood', 'cowl', 'glassEnd', 'trunk', ...ROOF], FACE = ['frontChin', 'frontBumper', 'nose', 'hoodFront'], TAIL = ['rearChin', 'rearBumper', 'tailCut', 'tailTop']
-const PUSHES: Record<string, string[]> = { frontWheel: [...FACE, ...UP], rearWheel: [...TAIL, ...UP], shoulder: [...UP, 'hoodFront', 'tailTop'], cowl: ROOF, glassEnd: ROOF, roofStart: ['roof', 'roofEnd'], roofEnd: ['roof', 'roofStart'], ...Object.fromEntries(FACE.map((k) => [k, ['hood']])), ...Object.fromEntries(TAIL.map((k) => [k, UP])) }
+const PUSHES: Record<string, string[]> = { frontWheel: [...FACE, ...UP], rearWheel: [...TAIL, ...UP], edge: [...UP, 'hoodFront'], shoulder: [...UP, 'hoodFront', 'tailTop'], cowl: ROOF, glassEnd: ROOF, roofStart: ['roof', 'roofEnd'], roofEnd: ['roof', 'roofStart'], ...Object.fromEntries(FACE.map((k) => [k, ['hood']])), ...Object.fromEntries(TAIL.map((k) => [k, UP])) }
 const own = (id: string) => (['top', 'front', 'rear'] as const).find((v) => HANDLES.find((h) => h.id === id)!.at[v])!
 const zTo = (s: Shape, id: string, z: number) => { const v = own(id), at = HANDLES.find((h) => h.id === id)!.at[v]!(s); return hold(s, id, v, v === 'top' ? [at[0], z] : [z, at[1]])[0] }
-it.each(starts)('the body edge moves only up and down, and the body at each wheel makes the car wider: %s', (_, start) => {
+it.each(starts)('the front view moves only the height of the body edge, and the body at each wheel makes the car wider: %s', (_, start) => {
   const [a, b] = sizeOf(start) === 'small' ? [125, 150] : [150, 175], [low] = hold(start, 'edge', 'front', [-50, 0]), [high] = hold(start, 'edge', 'front', [-300, 300])
   for (const [s, y] of [[low, 85], [high, 125]] as const) for (const k of Object.keys(start)) expect(s[k], k).toBe(k === 'edge.y' ? y : start[k])
   const thin = zTo(zTo(start, 'frontWheel', 0), 'rearWheel', 0); expect([thin['frontWheel.z'], thin['rearWheel.z'], maxWide(zTo(thin, 'frontWheel', 300))]).toEqual([a, a, b]); expect(stopsOf(thin)).toEqual([])
+})
+it.each(starts)('the top view bends the body at the body edge, between the wheels: %s', (_, start) => {
+  const small = sizeOf(start) === 'small', [least, a, b] = small ? [115, 240, 440] : [140, 180, 540], bend = (s: Shape, x: number, z: number) => hold(s, 'edge', 'top', [x, z])[0]
+  const left = bend(start, 0, 0), right = bend(start, 800, 0); expect([left['edge.x'], left['edge.z'], right['edge.x'], right['edge.z']]).toEqual([a, least, b, least])
+  // The wheels, the height of the edge and the design stay. It only pushes the windows and the shoulder, and they stay there.
+  for (const s of [left, right]) { for (const k of Object.keys(start)) if (!['edge.x', 'edge.z', 'shoulder.in', ...PUSHES.edge.map((q) => `${q}.z`)].includes(k)) expect(s[k], k).toBe(start[k]); expect(stopsOf(s)).toEqual([]) }
+  const out = bend(left, a, 300); expect(out['edge.z']).toBe(maxWide(start)); expect(touching(out, 'edge').length > 0).toBe(maxWide(start) < limitsOf(start, { key: 'edge.z', label: '', min: 0, max: 0 }).max); for (const k of PUSHES.edge) expect(out[`${k}.z`], k).toBe(left[`${k}.z`])
+  // The same point in every view, and the shoulder follows the bend.
+  for (const s of [left, right]) { expect(draw(s, 'top').outline.corners.edge).toEqual([[s['edge.x'], least]]); expect(draw(s, 'side').lines.find((l) => l.id === 'edge.line')!.d.map((q) => q[1])).toEqual([s['edge.y'], s['edge.y']]); for (const v of ['front', 'rear'] as const) expect(draw(s, v).lines.filter((l) => l.id === 'edge.line').map((l) => Math.abs(l.d[1][0]))).toEqual([least, least]) }
+  // With the shoulder all the way in, the body can still bend: the shoulder makes space for the windows.
+  const sh = hold(start, 'shoulder', 'front', [0, 170])[0], both = bend(sh, a, 0); expect(both['edge.z']).toBe(least); expect(both['shoulder.in']).toBeLessThanOrEqual(sh['shoulder.in']); expect(stopsOf(both)).toEqual([])
 })
 it('a main node pushes in the ones it touches, and they stay there when it goes out again', () => {
   for (const [s, low, base] of [[BOXY, 150, 130], [SMALL, 125, 105]] as const) {
@@ -137,20 +148,25 @@ it('a main node pushes in the ones it touches, and they stay there when it goes 
   }
 })
 it('in any order, nothing goes out of the body and every main node can move in', () => {
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, all = [...OUTLINE, 'frontWheel', 'rearWheel'] as string[]
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, all = [...OUTLINE, 'frontWheel', 'rearWheel', 'edge', 'edge'] as string[]
   for (let r = 0; r < 24; r++) {
     let s = starts[r % starts.length][1]
-    for (let m = 0; m < 10; m++) s = zTo(s, all[Math.floor(rnd() * all.length)], rnd() < 0.6 ? Math.round(rnd()) * 300 : 60 + rnd() * 120)
+    for (let m = 0; m < 10; m++) {
+      s = zTo(s, all[Math.floor(rnd() * all.length)], rnd() < 0.6 ? Math.round(rnd()) * 300 : 60 + rnd() * 120)
+      if (rnd() < 0.3) s = hold(s, 'edge', 'top', [rnd() * 800, rnd() * 300])[0]; if (rnd() < 0.2) s = hold(s, 'shoulder', 'front', [rnd() * -200, 170])[0]
+    }
     const l = draw(s, 'top').outline.line, n = `${r}`
     for (const k of UP) { const x = s[`${k}.x`], out = Math.max(...l.slice(1).map((b, i) => { const a = l[i]; return (a[0] - x) * (b[0] - x) > 0 ? 0 : a[0] === b[0] ? Math.max(a[1], b[1]) : a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]) })); expect(s[`${k}.z`], `${n} ${k}`).toBeLessThanOrEqual(out + 0.2) }
+    // Not only the nodes: the lines between them stay inside the bend too.
+    for (const line of [['hoodFront', 'hood', 'cowl', 'glassEnd'], ['cowl', ...ROOF, 'glassEnd']]) for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]].map((k) => [s[`${k}.x`], s[`${k}.z`]]), x = s['edge.x']; if (a[0] < x && b[0] > x) expect(a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]), `${n} ${line[i]} line`).toBeLessThanOrEqual(s['edge.z'] - s['shoulder.in'] + 0.25) }
     expect(Math.abs(s['roofStart.z'] - s['roofEnd.z']), n).toBeLessThanOrEqual(25.1); expect(stopsOf(s), n).toEqual([])
-    for (const k of ['frontWheel', 'rearWheel', 'cowl', 'glassEnd', 'roofStart', 'roofEnd', 'roof']) expect(zTo(s, k, 0)[`${k}.z`], `${n} ${k} in`).toBe(limitsOf(s, { key: `${k}.z`, label: '', min: 0, max: 0 }).min)
-    // Only a very narrow tail stops the shoulder before its limit: the rear window needs the space.
-    const [sh, why] = hold(s, 'shoulder', 'front', [0, 170]); if (sh['shoulder.in'] < 20) expect(why, n).toEqual(['body']); expect(sh['shoulder.in'], n).toBeGreaterThan(10)
+    for (const k of ['frontWheel', 'rearWheel', 'edge', 'cowl', 'glassEnd', 'roofStart', 'roofEnd', 'roof']) expect(zTo(s, k, 0)[`${k}.z`], `${n} ${k} in`).toBe(limitsOf(s, { key: `${k}.z`, label: '', min: 0, max: 0 }).min)
+    // Only a very narrow tail or a deep bend stops the shoulder before its limit: the windows need the space.
+    const [sh, why] = hold(s, 'shoulder', 'front', [0, 170]); if (sh['shoulder.in'] < 20) expect(why, n).toEqual(['body']); expect(sh['shoulder.in'], n).toBeGreaterThanOrEqual(9.5)
   }
 })
 it('each part has its color: the front up to the windshield, the cabin and the tail', () => {
-  expect(['nose', 'hood.across', 'hoodHigh', 'fender.nose', 'cowl', 'windshield', "cabin.1'", 'glassEnd', 'rearGlass', 'trunkFront', 'trunk', 'quarter.rearChin', 'shoulder', 'doors', 'frontWheel'].map(zoneOf)).toEqual(['front', 'front', 'front', 'front', 'cabin', 'cabin', 'cabin', 'cabin', 'cabin', 'tail', 'tail', 'tail', 'body', 'body', 'body'])
+  expect(['nose', 'hood.across', 'hoodHigh', 'fender.nose', 'cowl', 'windshield', "cabin.1'", 'glassEnd', 'rearGlass', 'trunkFront', 'trunk', 'quarter.rearChin', 'shoulder', 'doors.front', 'edge.line'].map(zoneOf)).toEqual(['front', 'front', 'front', 'front', 'cabin', 'cabin', 'cabin', 'cabin', 'cabin', 'tail', 'tail', 'tail', 'body', 'body', 'body'])
 })
 it.each(starts)('in the other views, every node stays in its box, and the roof, the cabin and the body keep their order: %s', (_, start) => {
   for (const h of HANDLES) for (const v of ['top', 'front', 'rear'] as const) if (h.at[v]) for (const to of [[0, 0], [800, 0], [0, 300], [800, 300], [-800, 300]] as XY[]) {
@@ -187,7 +203,7 @@ it.each(starts)('a node is the same point in every view, and only the side view 
   }
 })
 it.each(starts)('every node has its own line from above and from its end, and a line under another part is hidden: %s', (_, start) => {
-  const lines = (v: 'top' | 'front' | 'rear') => Object.fromEntries(draw(start, v).lines.filter((l) => l.id && l.id !== 'shoulder.line').map((l) => [l.id!.split('.')[0], l]))
+  const lines = (v: 'top' | 'front' | 'rear') => Object.fromEntries(draw(start, v).lines.filter((l) => l.id && !/^(shoulder|edge)\.line$/.test(l.id)).map((l) => [l.id!.split('.')[0], l]))
   expect(Object.keys(lines('top')).sort()).toEqual([...OUTLINE].sort()); expect(lines('top').frontChin.hidden).toBe(true); for (const k of ['hoodFront', 'hood', 'cowl', 'roof', 'glassEnd', 'trunk', 'tailTop']) expect(lines('top')[k].hidden, k).toBe(false)
   expect(Object.keys(lines('front')).sort()).toEqual(OUTLINE.slice(0, 8).sort()); expect(Object.keys(lines('rear')).sort()).toEqual(OUTLINE.slice(7).sort())
   for (const v of ['top', ...ends] as const) for (const [k, l] of Object.entries(lines(v))) expect(l.d, `${v} ${k}`).toEqual(v === 'top' ? [[start[`${k}.x`], -start[`${k}.z`]], [start[`${k}.x`], start[`${k}.z`]]] : [[-start[`${k}.z`], start[`${k}.y`]], [start[`${k}.z`], start[`${k}.y`]]])
@@ -228,14 +244,14 @@ it('the boxy cars are a block from above: every part is as wide as the car can b
 })
 it('the page knows which main node stops a width', () => {
   expect(touching(BOXY, 'cowl')).toEqual([])
-  expect(touching(zTo(COUPE, 'cowl', 300), 'cowl')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'nose', 300), 'nose')).toEqual(['frontWheel']); expect(touching(zTo(COUPE, 'tailTop', 300), 'tailTop')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'rearChin', 300), 'rearChin')).toEqual(['rearWheel'])
+  expect(touching(zTo(COUPE, 'cowl', 300), 'cowl')).toEqual(['edge']); expect(touching(zTo(hold(BOXY, 'shoulder', 'front', [-160, 176])[0], 'trunk', 300), 'trunk')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'nose', 300), 'nose')).toEqual(['frontWheel']); expect(touching(zTo(COUPE, 'tailTop', 300), 'tailTop')).toEqual(['shoulder']); expect(touching(zTo(COUPE, 'rearChin', 300), 'rearChin')).toEqual(['rearWheel'])
   expect(touching(zTo(COUPE, 'roofEnd', 300), 'roofEnd')).toEqual(['glassEnd']); expect(touching(zTo(zTo(BOXY, 'cowl', 0), 'roof', 300), 'roof')).toEqual(['roofStart'])
 })
 it('the measures say how much space each node has', () => {
   const m = (s: Shape, id: string, v: 'side' | 'top' | 'front' | 'rear') => measureOf(s, HANDLES.find((h) => h.id === id)!, v)
   // The same number as the box on the page: one side, from its widest to its narrowest.
   expect([m(BOXY, 'roof', 'top'), m(SMALL, 'roof', 'top'), m(BOXY, 'cowl', 'top'), m(BOXY, 'nose', 'front'), m(BOXY, 'rearBumper', 'rear'), m(BOXY, 'frontWheel', 'top')].flat()).toEqual(['0.75x', '0.75x', '0.45x', '0.75x', '0.55x', '0.25x'])
-  expect([m(BOXY, 'nose', 'side'), m(BOXY, 'edge', 'front'), m(BOXY, 'shoulder', 'front'), m(BOXY, 'sill', 'front'), m(BOXY, 'nose', 'top')].flat()).toEqual(['0.48 × 0.2x', '0.4x', '0.2 × 0.27x', '0.2x'])
+  expect([m(BOXY, 'nose', 'side'), m(BOXY, 'edge', 'front'), m(BOXY, 'edge', 'top'), m(SMALL, 'edge', 'top'), m(BOXY, 'shoulder', 'front'), m(BOXY, 'sill', 'front'), m(BOXY, 'nose', 'top')].flat()).toEqual(['0.48 × 0.2x', '0.4x', '3.6 × 0.35x', '2 × 0.35x', '0.2 × 0.27x', '0.2x'])
 })
 it('from the front and the rear, every node of the hood, the cabin and the trunk stands inside the outline', () => {
   // The user's car: the roof start is wider than the roof end, and a part of it was missing in the rear view.

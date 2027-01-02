@@ -18,11 +18,13 @@ export const sizeOf = (s: Shape): Size => (s['wheel.rear'] === SIZES.small.rear 
 type Reach = readonly [number, number, number, number]
 type Span = readonly [number, number]
 /** Half widths, from the center line: how narrow and how wide each part can be. Every part can be as wide as the car, so the car starts as a block and you cut it. `shoulder` is a height. The small car is 2.5 to 3 wheels wide, and the large one 3 to 3.5. */
-const WIDTHS: Record<Size, Record<'wide' | 'corner' | 'base' | 'inner' | 'shoulder', Span>> = {
-  small: { wide: [125, 150], corner: [105, 150], base: [105, 150], inner: [75, 150], shoulder: [140, 172] },
-  large: { wide: [150, 175], corner: [120, 175], base: [130, 175], inner: [100, 175], shoulder: [150, 177] },
+const WIDTHS: Record<Size, Record<'wide' | 'door' | 'corner' | 'base' | 'inner' | 'shoulder', Span>> = {
+  small: { wide: [125, 150], door: [115, 150], corner: [105, 150], base: [105, 150], inner: [75, 150], shoulder: [140, 172] },
+  large: { wide: [150, 175], door: [140, 175], corner: [120, 175], base: [130, 175], inner: [100, 175], shoulder: [150, 177] },
 }
-const PART: Record<string, 'wide' | 'corner' | 'base' | 'inner'> = { frontWheel: 'wide', rearWheel: 'wide', frontChin: 'corner', frontBumper: 'corner', rearBumper: 'corner', rearChin: 'corner', cowl: 'base', glassEnd: 'base', nose: 'inner', hoodFront: 'inner', hood: 'inner', roofStart: 'inner', roof: 'inner', roofEnd: 'inner', trunk: 'inner', tailTop: 'inner', tailCut: 'inner' }
+const PART: Record<string, 'wide' | 'door' | 'corner' | 'base' | 'inner'> = { frontWheel: 'wide', rearWheel: 'wide', edge: 'door', frontChin: 'corner', frontBumper: 'corner', rearBumper: 'corner', rearChin: 'corner', cowl: 'base', glassEnd: 'base', nose: 'inner', hoodFront: 'inner', hood: 'inner', roofStart: 'inner', roof: 'inner', roofEnd: 'inner', trunk: 'inner', tailTop: 'inner', tailCut: 'inner' }
+/** Where the body can bend along the car: between the two wheel arches. */
+const bendOf = (s: Shape): Span => [s['wheel.front'] + WHEEL.arch, s['wheel.rear'] - WHEEL.arch]
 export const spanOf = (s: Shape, id: string): Span => WIDTHS[sizeOf(s)][PART[id]]
 /** The narrowest and the widest car of this size, from the center line. */
 export const widthsOf = (s: Shape): Span => WIDTHS[sizeOf(s)].wide
@@ -119,14 +121,14 @@ export const BOXY: Shape = {
   'wheel.front': SIZES.large.front, 'wheel.rear': SIZES.large.rear,
   'frontChin.x': 19, 'frontChin.y': 35, 'frontBumper.x': 19, 'frontBumper.y': 95.2, 'nose.x': 19, 'nose.y': 117, 'hoodFront.x': 35, 'hoodFront.y': 147, 'hood.x': 150, 'hood.y': 176, 'cowl.x': 250, 'cowl.y': 176, 'roofStart.x': 346, 'roofStart.y': 256,
   'roof.x': 422, 'roof.y': 260, 'roofEnd.x': 552, 'roofEnd.y': 238, 'glassEnd.x': 600, 'glassEnd.y': 179.5, 'trunk.x': 680, 'trunk.y': 176, 'tailTop.x': 719, 'tailTop.y': 176, 'tailCut.x': 719, 'tailCut.y': 135, 'rearBumper.x': 719, 'rearBumper.y': 95.2, 'rearChin.x': 719, 'rearChin.y': 35,
-  'shoulder.y': 176, 'shoulder.in': 0, 'edge.y': 100.7, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
+  'shoulder.y': 176, 'shoulder.in': 0, 'edge.x': 360, 'edge.y': 100.7, 'edge.z': 175, 'sill.in': 0, 'frontPillar.size': 8.8, 'rearPillar.size': 8.8,
   'frontChin.z': 175, 'frontBumper.z': 175, 'nose.z': 175, 'hoodFront.z': 175, 'hood.z': 175, 'cowl.z': 175, 'roofStart.z': 175, 'roof.z': 175, 'roofEnd.z': 175, 'glassEnd.z': 175, 'trunk.z': 175, 'tailTop.z': 175, 'tailCut.z': 175, 'rearBumper.z': 175, 'rearChin.z': 175, 'frontWheel.z': 175, 'rearWheel.z': 175,
 }
 /** The small car from the user's drawing, also a block. */
 export const SMALL: Shape = {
   ...BOXY, 'wheel.front': SIZES.small.front, 'wheel.rear': SIZES.small.rear,
   'frontChin.x': 93.5, 'frontBumper.x': 93.5, 'nose.x': 93.5, 'hoodFront.x': 93.5, 'hoodFront.y': 132, 'hood.x': 179.7, 'hood.y': 152, 'cowl.y': 154, 'roofStart.x': 313.5, 'roofStart.y': 200, 'roof.x': 375, 'roof.y': 200, 'roofEnd.x': 452.6, 'roofEnd.y': 190,
-  'glassEnd.x': 505.5, 'glassEnd.y': 156.5, 'trunk.x': 587, 'trunk.y': 154, 'tailTop.x': 626.3, 'tailTop.y': 176, 'tailCut.x': 626.3, 'rearBumper.x': 626.3, 'rearChin.x': 626.3, 'shoulder.y': 154,
+  'glassEnd.x': 505.5, 'glassEnd.y': 156.5, 'trunk.x': 587, 'trunk.y': 154, 'tailTop.x': 626.3, 'tailTop.y': 176, 'tailCut.x': 626.3, 'rearBumper.x': 626.3, 'rearChin.x': 626.3, 'shoulder.y': 154, 'edge.x': 340, 'edge.z': 150,
   'frontChin.z': 150, 'frontBumper.z': 150, 'nose.z': 150, 'hoodFront.z': 150, 'hood.z': 150, 'cowl.z': 150, 'roofStart.z': 150, 'roof.z': 150, 'roofEnd.z': 150, 'glassEnd.z': 150, 'trunk.z': 150, 'tailTop.z': 150, 'tailCut.z': 150, 'rearBumper.z': 150, 'rearChin.z': 150, 'frontWheel.z': 150, 'rearWheel.z': 150,
 }
 export const COUPE: Shape = {
@@ -135,7 +137,7 @@ export const COUPE: Shape = {
   'trunk.x': 686, 'trunk.y': 171,
   'frontChin.x': 29.9, 'frontChin.y': 35, 'cowl.x': 250, 'cowl.y': 163,
   'tailTop.x': 713, 'tailTop.y': 168.5, 'tailCut.x': 711, 'tailCut.y': 153.2, 'rearBumper.y': 122.5, 'rearChin.x': 711, 'rearChin.y': 35,
-  'shoulder.y': 153.2, 'shoulder.in': 12, 'edge.y': 100.7, 'sill.in': 6.6, 'frontPillar.size': 7.7, 'rearPillar.size': 17.5,
+  'shoulder.y': 153.2, 'shoulder.in': 12, 'edge.x': 343.3, 'edge.y': 100.7, 'edge.z': 142, 'sill.in': 6.6, 'frontPillar.size': 7.7, 'rearPillar.size': 17.5,
   'frontChin.z': 126.5, 'frontBumper.z': 134.5, 'nose.z': 100, 'hoodFront.z': 100, 'hood.z': 100, 'cowl.z': 130, 'roofStart.z': 100, 'roof.z': 100, 'roofEnd.z': 100, 'glassEnd.z': 130, 'trunk.z': 100, 'tailTop.z': 100, 'tailCut.z': 103.3, 'rearBumper.z': 138.9, 'rearChin.z': 130.9, 'frontWheel.z': 150, 'rearWheel.z': 150,
 }
 
@@ -158,11 +160,23 @@ export function tidy(to: Shape, held?: string): Shape {
   // 1. The body at each wheel, with its face or its tail. The top of each one also stands inside the shoulder.
   const over = (id: string) => (id === 'hoodFront' || id === 'tailTop' ? s['shoulder.in'] : 0)
   z('frontWheel'); z('rearWheel')
+  // The body edge bends the body between the wheels. It never goes out more than the wider wheel.
+  fix('edge.x', ...bendOf(s)); z('edge', maxWide(s))
   for (const id of FACE) z(id, s['frontWheel.z'] - over(id))
   for (const id of TAIL) z(id, s['rearWheel.z'] - over(id))
   // 2. The shoulder, inside the body, and the parts on top of it.
   const half = bodyOf(s)
+  // When the body comes in, the shoulder leaves the windows the space they need.
+  if (held && BODY.includes(held)) s['shoulder.in'] = Math.floor(clamp(Math.min(...ON_TOP.map((id) => half(s[`${id}.x`]) - spanOf(s, id)[0]), s['edge.z'] - spanOf(s, 'cowl')[0]), 0, s['shoulder.in']) * 10) / 10
   for (const id of ON_TOP) z(id, half(s[`${id}.x`]) - s['shoulder.in'])
+  // The line between two of them also stays inside the bend of the body. The node in the hand stops there, and the bend pushes both.
+  const [k, l, t] = atBend(s), most0 = s['edge.z'] - s['shoulder.in'], [zk, zl] = [s[`${k}.z`], s[`${l}.z`]]
+  if (lerp(zk, zl, t) > most0) {
+    const down = (id: string, v: number) => { s[`${id}.z`] = Math.floor(Math.max(v, spanOf(s, id)[0]) * 10 + 1e-6) / 10 }
+    if (t < 1 && (held === k || (held !== l && zl <= most0))) down(k, (most0 - t * zl) / (1 - t))
+    else if (t > 0 && (held === l || zk <= most0)) down(l, (most0 - (1 - t) * zk) / t)
+    else { down(k, most0); down(l, most0) }
+  }
   // 3. The base of each window, and its end of the roof. The two ends of the roof are never very different, and the one in the hand takes the other with it.
   const most = cabinLimit(s, half), A = Math.min(s['cowl.z'], most(s['roofStart.x'])), B = Math.min(s['glassEnd.z'], most(s['roofEnd.x'])), a = Math.min(s['roofStart.z'], A), b = Math.min(s['roofEnd.z'], B), d = LIMIT.roofEnds
   if (held === 'roofStart') { z('roofStart', Math.min(a, B + d)); s['roofEnd.z'] = clamp(b, s['roofStart.z'] - d, s['roofStart.z'] + d); z('roofEnd') }
@@ -176,22 +190,29 @@ export function tidy(to: Shape, held?: string): Shape {
   return s
 }
 
+const BODY = ['frontWheel', 'rearWheel', 'edge']
 const FACE = ['frontChin', 'frontBumper', 'nose', 'hoodFront'], TAIL = ['rearChin', 'rearBumper', 'tailCut', 'tailTop'], ON_TOP = ['hood', 'cowl', 'glassEnd', 'trunk']
 /** How wide the roof can be at this length: inside the line of the windows below it, from the windshield base to the rear window end, and inside the shoulder. */
 const cabinLimit = (s: Shape, half: (x: number) => number) => (x: number) => Math.min(half(x) - s['shoulder.in'], lerp(s['cowl.z'], s['glassEnd.z'], clamp((x - s['cowl.x']) / (s['glassEnd.x'] - s['cowl.x'] || 1), 0, 1)))
+/** The two nodes before and after the bend of the body, and how far it is from the first one to the second. */
+const atBend = (s: Shape): [string, string, number] => { const x = s['edge.x'], [k, l] = pairs(['hoodFront', 'hood', 'cowl', 'glassEnd']).find(([, b]) => x <= s[`${b}.x`]) ?? ['cowl', 'glassEnd']; return [k, l, clamp((x - s[`${k}.x`]) / (s[`${l}.x`] - s[`${k}.x`] || 1), 0, 1)] }
+/** How far the line of the windows goes out of the bend. */
+const outOfBend = (s: Shape) => { const [k, l, t] = atBend(s); return lerp(s[`${k}.z`], s[`${l}.z`], t) - s['edge.z'] + s['shoulder.in'] }
 const roofLine = (s: Shape) => lerp(s['roofStart.z'], s['roofEnd.z'], clamp((s['roof.x'] - s['roofStart.x']) / (s['roofEnd.x'] - s['roofStart.x'] || 1), 0, 1))
 /** The main nodes that stop this one on its way out. Empty at its own limit, and `line` when the body gets narrow there. */
 export function touching(s: Shape, id: string): string[] {
   const at = s[`${id}.z`], on = (v: number) => Math.abs(v - at) < 0.15
   if (!PART[id] || on(spanOf(s, id)[1])) return []
-  const wheel = (k: string) => (on(s[`${k}.z`]) ? [k] : [])
+  const wheel = (k: string) => (on(s[`${k}.z`]) ? [k] : []), bend = atBend(s)
+  if ((bend[0] === id || bend[1] === id) && Math.abs(outOfBend(s)) < 0.15) return ['edge']
   if ((id === 'hoodFront' || id === 'tailTop') && s['shoulder.in'] > 0.1) return on(s[id === 'tailTop' ? 'rearWheel.z' : 'frontWheel.z'] - s['shoulder.in']) ? ['shoulder'] : []
   if (FACE.includes(id)) return wheel('frontWheel')
   if (TAIL.includes(id)) return wheel('rearWheel')
+  if (id === 'edge') return [...wheel('frontWheel'), ...wheel('rearWheel')]
   if (ON_TOP.includes(id)) {
     const x = s[`${id}.x`], [f, r] = [g(s, 'wheel.front'), g(s, 'wheel.rear')]
     if (!on(bodyOf(s)(x) - s['shoulder.in'])) return []
-    return s['shoulder.in'] > 0.1 ? ['shoulder'] : x < f || x > r ? ['line'] : ['frontWheel', 'rearWheel'].filter((k) => s[`${k}.z`] < widthsOf(s)[1])
+    return s['shoulder.in'] > 0.1 ? ['shoulder'] : x < f || x > r ? ['line'] : [x < s['edge.x'] ? 'frontWheel' : 'rearWheel', 'edge'].filter((k) => s[`${k}.z`] < widthsOf(s)[1])
   }
   if (id === 'roof' && on(roofLine(s))) return ['roofStart', 'roofEnd'].filter((k) => s[`${k}.z`] < at + 1)
   // The narrower base stops the roof.
@@ -211,6 +232,7 @@ export function resize(s: Shape, size: Size): Shape {
   if (sizeOf(s) === size) return s
   const { front, rear } = SIZES[size], to: Record<string, number> = { ...s, 'wheel.front': front, 'wheel.rear': rear }
   for (const id of OUTLINE) { const [a, b] = boxOf(s, id), [c, d] = boxOf(to, id); to[`${id}.x`] = lerp(c, d, (s[`${id}.x`] - a) / (b - a)) }
+  { const [a, b] = bendOf(s), [c, d] = bendOf(to); to['edge.x'] = lerp(c, d, (s['edge.x'] - a) / (b - a)) }
   const k = WIDTHS[size].wide[0] / widthsOf(s)[0]
   for (const id of Object.keys(PART)) { const [a, b] = spanOf(s, id), [c, d] = spanOf(to, id); to[`${id}.z`] = lerp(c, d, (s[`${id}.z`] - a) / (b - a)) }
   for (const q of Object.keys(s)) if (q.endsWith('.in')) to[q] = s[q] * k
@@ -221,6 +243,7 @@ export function resize(s: Shape, size: Size): Shape {
 export const limitsOf = (s: Shape, f: Field): Field => {
   const [id, way] = f.key.split('.'), r = BOXES.large[id] && boxOf(s, id), to = (v: Span): Field => ({ ...f, min: Math.round(v[0]), max: Math.round(v[1]) })
   if (way === 'z') return to(spanOf(s, id))
+  if (f.key === 'edge.x') return to(bendOf(s))
   if (f.key === 'shoulder.y') return to(WIDTHS[sizeOf(s)].shoulder)
   return r && way === 'x' ? to([r[0], r[1]]) : r && way === 'y' ? to([r[2], r[3]]) : f
 }
@@ -261,9 +284,9 @@ function windowOf(s: Shape): XY[] | null {
   const fits = w[4][0] - w[0][0] > 30 && w[2][0] > w[1][0] && w[3][0] > w[2][0] && w[1][1] - w[0][1] > 6 && w[3][1] - w[4][1] > 6
   return fits ? w : null
 }
-/** The shoulder runs along the side of the body, at one height. It starts and ends where the hood and the trunk get as low as it. */
-const shoulderEnds = (s: Shape): XY => {
-  const y = g(s, 'shoulder.y'), at: number[] = []
+/** The shoulder and the body edge run along the side of the body, each one at one height. They start and end where the line of the car gets as low as them. */
+const levelEnds = (s: Shape, y: number): XY => {
+  const at: number[] = []
   for (const [k, l] of pairs(OUTLINE)) { const [a, b] = [p(s, k), p(s, l)]; if ((a[1] - y) * (b[1] - y) <= 0) at.push(...(a[1] === b[1] ? [a[0], b[0]] : [lerp(a[0], b[0], (y - a[1]) / (b[1] - a[1]))])) }
   return at.length ? [Math.min(...at), Math.max(...at)] : [g(s, 'wheel.front'), g(s, 'wheel.rear')]
 }
@@ -276,7 +299,7 @@ function sideView(s: Shape): Drawn {
   return {
     outline, extra: [], glass: shape ? [shape] : [],
     lines: [
-      { d: [c[0], c[4]], thin: true, zone: 'cabin' }, { d: shoulderEnds(s).map((x) => [x, g(s, 'shoulder.y')] as XY), id: 'shoulder.line' },
+      { d: [c[0], c[4]], thin: true, zone: 'cabin' }, ...(['shoulder', 'edge'] as const).map((k) => ({ d: levelEnds(s, g(s, `${k}.y`)).map((x) => [x, g(s, `${k}.y`)] as XY), id: `${k}.line`, thin: k === 'edge' })),
       ...(door[1] - door[0] > 60 ? [{ d: [[door[0], belt(door[0])], [door[0], FLOOR + 13], [door[1], FLOOR + 13], [door[1], belt(door[1])]] as XY[] }] : []),
       ...(w && pillar > w[0][0] ? [{ d: [[pillar, top(pillar)], [door[1], belt(door[1]) + 3]] as XY[] }] : []),
     ],
@@ -299,18 +322,18 @@ function corner(s: Shape, ids: string[], wheel: string, to: XY) {
   }
   return l
 }
-/** Half of the body from above, as a function of the length: straight from wheel to wheel, and around the face and the tail. */
+/** Half of the body from above, as a function of the length: straight from each wheel to the body edge, and around the face and the tail. */
 function bodyOf(s: Shape): (x: number) => number {
-  const [f, r]: XY[] = [[g(s, 'wheel.front'), g(s, 'frontWheel.z')], [g(s, 'wheel.rear'), g(s, 'rearWheel.z')]]
+  const [f, m, r]: XY[] = [[g(s, 'wheel.front'), g(s, 'frontWheel.z')], plan(s, 'edge'), [g(s, 'wheel.rear'), g(s, 'rearWheel.z')]]
   const face = corner(s, FACE, 'frontWheel', f).map((q) => q.at), tail = corner(s, TAIL, 'rearWheel', r).map((q) => q.at)
-  return (x) => (x >= f[0] && x <= r[0] ? lerp(f[1], r[1], (x - f[0]) / (r[0] - f[0])) : wideAt(x < f[0] ? face : tail, x))
+  return (x) => (x >= f[0] && x <= r[0] ? wideAt([f, m, r], x) : wideAt(x < f[0] ? face : tail, x))
 }
 /** How far the windows and the trunk go out of the body or over the shoulder, at their own length. Zero or less: they are inside. */
-export const outOfBody = (s: Shape) => { const half = bodyOf(s); return Math.max(...ON_TOP.map((id) => s[`${id}.z`] - half(s[`${id}.x`]) + s['shoulder.in'])) }
+export const outOfBody = (s: Shape) => { const half = bodyOf(s); return Math.max(outOfBend(s), ...ON_TOP.map((id) => s[`${id}.z`] - half(s[`${id}.x`]) + s['shoulder.in'])) }
 /** The body from above. */
 export const topOutline = (s: Shape) => {
   const front = corner(s, FACE, 'frontWheel', [g(s, 'wheel.front'), g(s, 'frontWheel.z')]), rear = corner(s, TAIL, 'rearWheel', [g(s, 'wheel.rear'), g(s, 'rearWheel.z')]).reverse()
-  const half = [...front, ...rear], sides = half.slice(0, -1).map((q, i) => (i === front.length - 1 ? 'doors' : i < front.length - 1 ? `fender.${q.id}` : `quarter.${half[i + 1].id}`))
+  const half = [...front, { id: 'edge', at: plan(s, 'edge') }, ...rear], sides = half.slice(0, -1).map((q, i) => (i === front.length - 1 ? 'doors.front' : i === front.length ? 'doors.rear' : i < front.length - 1 ? `fender.${q.id}` : `quarter.${half[i + 1].id}`))
   return join([...half, ...[...half].reverse().map(({ id, at }) => ({ id: `${id}'`, at: [at[0], -at[1]] as XY }))], [...sides, 'rear.across', ...[...sides].reverse().map((q) => `${q}'`), 'front.across'].map((id) => ({ id })), true)
 }
 /** Nothing of the car stands over this node, so you see its line from above. */
@@ -336,7 +359,7 @@ function topView(s: Shape): Drawn {
   // Glass from above, with the same space around it as in the side view.
   const pane = (base: string, roof: string) => { const q = paneOf(s, base, roof); return [...q.map((a) => [a.x, a.z] as XY), ...[...q].reverse().map((a) => [a.x, -a.z] as XY), [q[0].x, q[0].z] as XY] }
   const side = windowOf(s)?.map((q) => [q[0], cabinWide(s, q)] as XY)
-  const flat = Math.max(...CABIN.map(z)) - Math.min(...CABIN.map(z)) < 3, outline = topOutline(s), [from, to] = shoulderEnds(s), edge = (x: number) => wideAt(outline.line, x) - g(s, 'shoulder.in')
+  const flat = Math.max(...CABIN.map(z)) - Math.min(...CABIN.map(z)) < 3, outline = topOutline(s), [from, to] = levelEnds(s, g(s, 'shoulder.y')), edge = (x: number) => wideAt(outline.line, x) - g(s, 'shoulder.in')
   const along = [from, ...outline.line.filter((q) => q[1] > 0 && q[0] > from && q[0] < to).map((q) => q[0]), to].map((x) => [x, edge(x)] as XY)
   return {
     outline, extra: [], glass: [pane('cowl', 'roofStart'), pane('glassEnd', 'roofEnd'), ...(flat || !side ? [] : [1, -1].map((m) => [...side, side[0]].map(([x, y]) => [x, y * m] as XY)))],
@@ -386,13 +409,15 @@ function endView(s: Shape, rear: boolean): Drawn {
   const outline = join([...left, ...[...half].reverse()], [...sides.map((id) => ({ id: id && `${id}'` })), { id: 'roofTop' }, ...[...sides].reverse().map((id) => ({ id }))])
   const [q, r] = paneOf(s, base, roof)
   // The outline is the widest point of the car. When this end is narrower, its own body has a line too.
-  const N = g(s, rear ? 'rearWheel.z' : 'frontWheel.z'), own: XY[] = [[N - g(s, 'sill.in'), FLOOR], [N, g(s, 'edge.y')], [N - g(s, 'shoulder.in'), g(s, 'shoulder.y')]]
+  const N = g(s, rear ? 'rearWheel.z' : 'frontWheel.z'), M = g(s, 'edge.z'), section = (N: number): XY[] => [[N - g(s, 'sill.in'), FLOOR], [N, g(s, 'edge.y')], [N - g(s, 'shoulder.in'), g(s, 'shoulder.y')]]
   // A part in front hides what is lower behind it.
   let high = -1; const seen = Object.fromEntries(ids.map((k) => { const y = g(s, `${k}.y`), open = y >= high - 0.5; high = Math.max(high, y); return [k, open] }))
   return {
     outline, extra: [], glass: [[[-q.z, q.y], [q.z, q.y], [r.z, r.y], [-r.z, r.y]]],
     lines: [
-      ...(W - N > 0.5 ? [1, -1].map((m) => ({ d: own.map(([a, c]) => [a * m, c] as XY) })) : []),
+      ...(W - N > 0.5 ? [1, -1].map((m) => ({ d: section(N).map(([a, c]) => [a * m, c] as XY) })) : []),
+      // The bend of the body, behind the wheels.
+      ...(W - M > 0.5 ? [1, -1].map((m) => ({ d: section(M).map(([a, c]) => [a * m, c] as XY), id: 'edge.line', thin: true })) : []),
       ...[...ids].sort((a, c) => +seen[a] - +seen[c]).map((k) => { const [z, y] = endPoint(s, k); return { d: [[-z, y], [z, y]] as XY[], id: `${k}.across`, hidden: !seen[k] } }),
       ...pairs(ids.filter((k) => seen[k])).flatMap(([a, c]) => { const [u, v] = [endPoint(s, a), endPoint(s, c)]; return [1, -1].map((m) => ({ d: [[u[0] * m, u[1]], [v[0] * m, v[1]]] as XY[], zone: between(a, c) })) }),
     ],
@@ -432,7 +457,7 @@ const point = (id: (typeof OUTLINE)[number], name: string, v: 'top' | 'front' | 
     move: (_, w, [a, b]) => (w === 'side' ? { [`${id}.x`]: a, [`${id}.y`]: b } : { [`${id}.z`]: w === 'top' ? b : a }),
   }
 }
-const wheelNode = (id: 'frontWheel' | 'rearWheel', name: string, wheel: string): Handle => { const at = { top: (s: Shape): XY => [g(s, wheel), g(s, `${id}.z`)] }; return { id, name, lights: [id, 'doors'], at, seen: at, move: (_, __, [, z]) => ({ [`${id}.z`]: z }), fields: [Z(id)] } }
+const wheelNode = (id: 'frontWheel' | 'rearWheel', name: string, wheel: string): Handle => { const at = { top: (s: Shape): XY => [g(s, wheel), g(s, `${id}.z`)] }; return { id, name, lights: [id, id === 'frontWheel' ? 'doors.front' : 'doors.rear'], at, seen: at, move: (_, __, [, z]) => ({ [`${id}.z`]: z }), fields: [Z(id)] } }
 /** The side of the body, for the whole car. You hold it on the left half of the front view, so it never covers the nodes of the face. */
 const body = (out: (s: Shape) => number, high: (s: Shape) => number) => { const front = (s: Shape): XY => [-out(s), high(s)]; return { at: { front }, seen: { front, rear: front } } }
 export const HANDLES: Handle[] = [
@@ -440,7 +465,8 @@ export const HANDLES: Handle[] = [
   point('roofEnd', 'Roof end', 'top'), point('glassEnd', 'Rear window end', 'top'), point('trunk', 'Trunk', 'top'), point('tailTop', 'Tail top', 'rear'), point('tailCut', 'Tail cut', 'rear'), point('rearBumper', 'Rear bumper', 'rear'), point('rearChin', 'Rear chin', 'rear'),
   wheelNode('frontWheel', 'Body, front', 'wheel.front'), wheelNode('rearWheel', 'Body, rear', 'wheel.rear'),
   { id: 'shoulder', name: 'Shoulder', lights: ['shoulder', "shoulder'", 'shoulder.line'], ...body((s) => maxWide(s) - g(s, 'shoulder.in'), (s) => g(s, 'shoulder.y')), move: (s, _, [z, y]) => ({ 'shoulder.in': maxWide(s) + z, 'shoulder.y': y }), fields: [{ key: 'shoulder.in', label: 'Outward / inward', min: 0, max: LIMIT.shoulderIn }, { ...Y('shoulder'), min: WIDTHS.small.shoulder[0], max: WIDTHS.large.shoulder[1] }] },
-  { id: 'edge', name: 'Body edge', lights: ['edge', "edge'"], ...body(maxWide, (s) => g(s, 'edge.y')), move: (_, __, [, y]) => ({ 'edge.y': y }), fields: [Y('edge')] },
+  // The front view moves its height. The top view bends the body: how deep, and where.
+  { id: 'edge', name: 'Body edge', lights: ['edge', "edge'", 'edge.line', 'doors.front', 'doors.rear'], at: { ...body(maxWide, (s) => g(s, 'edge.y')).at, top: (s) => plan(s, 'edge') }, seen: { ...body(maxWide, (s) => g(s, 'edge.y')).seen, side: (s) => p(s, 'edge'), top: (s) => plan(s, 'edge') }, move: (_, v, [a, b]): Record<string, number> => (v === 'top' ? { 'edge.x': a, 'edge.z': b } : { 'edge.y': b }), fields: [{ key: 'edge.x', label: 'Length (X)', min: 180, max: 540 }, Y('edge'), Z('edge')] },
   { id: 'sill', name: 'Bottom edge', lights: ['sill', "sill'"], ...body((s) => maxWide(s) - g(s, 'sill.in'), () => FLOOR), move: (s, _, [z]) => ({ 'sill.in': maxWide(s) + z }), fields: [{ key: 'sill.in', label: 'Outward / inward', min: 0, max: LIMIT.sillIn }] },
 ]
 export const WINDOW_FIELDS: Field[] = [{ key: 'frontPillar.size', label: 'Front pillar', min: 3, max: 50 }, { key: 'rearPillar.size', label: 'Rear pillar', min: 3, max: 50 }]
@@ -451,6 +477,7 @@ export function roomOf(s: Shape, h: Handle, v: ViewId): XY[] | null {
   if (!h.at[v]) return null
   const wide = maxWide(s)
   if (h.id === 'shoulder') { const [a, b] = WIDTHS[sizeOf(s)].shoulder; return rect(-wide, a, LIMIT.shoulderIn - wide, b) }
+  if (h.id === 'edge' && v === 'top') { const [a, b] = bendOf(s), [c, d] = spanOf(s, 'edge'); return rect(a, c, b, d) }
   if (h.id === 'edge') return rect(-wide - 4, LIMIT.edge[0], 4 - wide, LIMIT.edge[1])
   if (h.id === 'sill') return rect(-wide, FLOOR - 4, LIMIT.sillIn - wide, FLOOR + 4)
   if (v === 'side') { const [x0, x1, y0, y1] = boxOf(s, h.id); return rect(x0, y0, x1, y1) }
@@ -464,7 +491,7 @@ export function measureOf(s: Shape, h: Handle, v: ViewId): string[] {
   const l = roomOf(s, h, v)
   if (!l) return []
   const size = (i: 0 | 1) => { const q = l.map((a) => a[i]); return Math.max(...q) - Math.min(...q) }, both = `${+(size(0) / 100).toFixed(2)} × ${wheels(size(1))}`
-  return [v === 'side' || h.id === 'shoulder' ? both : wheels(size(v === 'top' || h.id === 'edge' ? 1 : 0))]
+  return [v === 'side' || h.id === 'shoulder' || (h.id === 'edge' && v === 'top') ? both : wheels(size(v === 'top' || h.id === 'edge' ? 1 : 0))]
 }
 /** The place of a node along the car and its height, to find it in the other views. */
 export const placeOf = (s: Shape, h: Handle): { x?: number; y?: number } => ({ x: (h.seen.side ?? h.seen.top)?.(s)[0], y: h.seen.side?.(s)[1] ?? h.seen.front?.(s)[1] })

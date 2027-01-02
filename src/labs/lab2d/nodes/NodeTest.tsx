@@ -41,9 +41,9 @@ const starts = { boxy: BOXY, coupe: COUPE }
 /** The boxy car of each size, from the user's drawings. A car that nobody changed goes to the start of the other size. */
 const boxes = { small: SMALL, large: BOXY }
 /** The nodes of the list, by the view that moves their width. */
-const LISTS: [string, (h: Handle) => boolean][] = [['Front view: the face', (h) => !!h.at.side && !!h.at.front], ['Top view: the long parts', (h) => !!h.at.top], ['Rear view: the tail', (h) => !!h.at.rear], ['Front view: the side of the body', (h) => !h.at.side && !!h.at.front]]
+const LISTS: [string, (h: Handle) => boolean][] = [['Front view: the face', (h) => !!h.at.side && !!h.at.front], ['Top view: the long parts', (h) => !!h.at.side && !!h.at.top], ['Rear view: the tail', (h) => !!h.at.rear], ['The side of the body', (h) => !h.at.side]]
 /** What you can move in the view where you picked the node. From the list, everything. */
-const fieldsOf = (h: Handle, view?: ViewId) => (view && h.at.side ? h.fields.filter((f) => f.key.endsWith('.z') !== (view === 'side')) : h.fields)
+const fieldsOf = (h: Handle, view?: ViewId) => (view && h.id === 'edge' ? h.fields.filter((f) => (f.key === 'edge.y') === (view !== 'top')) : view && h.at.side ? h.fields.filter((f) => f.key.endsWith('.z') !== (view === 'side')) : h.fields)
 const titles = (h: Handle) => Object.keys(h.at).map((v) => spot(v as ViewId).title.toLowerCase()).join(' and ')
 
 function Row({ field, value, onChange }: { field: Field; value: number; onChange: (v: number) => void }) {
@@ -146,7 +146,7 @@ export function NodeTest() {
   }, [])
   useEffect(() => { if (picked?.held) hold(picked.id, picked.view) }, [picked])
   const copy = async () => {
-    const text = JSON.stringify({ format: 'car-nodes-test', version: 9, units: 'px', size: sizeOf(shape), nodes: shape }, null, 1)
+    const text = JSON.stringify({ format: 'car-nodes-test', version: 10, units: 'px', size: sizeOf(shape), nodes: shape }, null, 1)
     try { await navigator.clipboard.writeText(text); setCopied('Copied. Paste it in the chat.') } catch { setCopied('The browser blocked the copy. Select the text below.') }
   }
   const button = 'rounded border border-neutral-300 px-3 py-1.5 text-xs hover:bg-neutral-50 disabled:opacity-40'
@@ -175,7 +175,7 @@ export function NodeTest() {
             <>
               <div>
                 <h2 className="font-medium">{control.name}</h2>
-                <p className="mt-0.5 text-xs text-neutral-600">{picked!.listed ? `You move it in the ${titles(control)} view.` : !control.at.side ? `Only the ${titles(control)} view moves it.` : picked!.view === 'side' ? `Here you move its length and height. Its width is in the ${spot(Object.keys(control.at)[1] as ViewId).title.toLowerCase()} view.` : 'Here you move only its width.'}</p>
+                <p className="mt-0.5 text-xs text-neutral-600">{picked!.listed ? `You move it in the ${titles(control)} view.` : control.id === 'edge' ? (picked!.view === 'top' ? 'Here you bend the body: where, and how deep. Its height is in the front view.' : 'Here you move only its height. The bend is in the top view.') : !control.at.side ? `Only the ${titles(control)} view moves it.` : picked!.view === 'side' ? `Here you move its length and height. Its width is in the ${spot(Object.keys(control.at)[1] as ViewId).title.toLowerCase()} view.` : 'Here you move only its width.'}</p>
               </div>
               {fieldsOf(control, picked!.listed ? undefined : picked!.view).map((f) => limitsOf(shape, f)).map((f) => <Row key={f.key} field={f} value={shape[f.key] ?? 0} onChange={(v) => set(f.key, clamp(v, f.min, f.max))} />)}
             </>
@@ -206,7 +206,7 @@ export function NodeTest() {
 
       <section className="flex min-h-0 min-w-0 flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 px-4 py-2 text-xs">
-          <span className="tabular-nums">{wheels(size[0])} long, {wheels(size[1])} high, {wheels(size[2])} wide{blocks.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {blocks.join(', ')}. Move it out first.</strong>}{stops.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {stops.map((k) => STOP_NAMES[k]).join(', ')}</strong>}</span>
+          <span className="tabular-nums">{wheels(size[0])} long, {wheels(size[1])} high, {wheels(size[2])} wide{blocks.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {blocks.join(' and ')}. Move it out first.</strong>}{stops.length > 0 && <strong className="ml-4 font-medium text-red-700" role="status">Stopped by: {stops.map((k) => STOP_NAMES[k]).join(', ')}</strong>}</span>
           <span className="flex items-center gap-4">
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.areas} onChange={(e) => setShow((s) => ({ ...s, areas: e.target.checked }))} />Areas</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-neutral-900" checked={show.rooms} onChange={(e) => setShow((s) => ({ ...s, rooms: e.target.checked }))} />Node boxes</label>
@@ -216,7 +216,7 @@ export function NodeTest() {
             <button type="button" className={button} onClick={copy}>Copy JSON</button>
           </span>
         </div>
-        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 9, units: 'px', size: sizeOf(shape), nodes: shape })} />}</div>}
+        {copied && <div className="border-b border-neutral-200 px-4 py-2 text-xs" role="status">{copied} <button type="button" className="underline" onClick={() => setCopied('')}>Close</button>{copied.startsWith('The') && <textarea readOnly className="mt-2 h-24 w-full border border-neutral-300 p-2 font-mono" value={JSON.stringify({ format: 'car-nodes-test', version: 10, units: 'px', size: sizeOf(shape), nodes: shape })} />}</div>}
         <svg ref={sheet} viewBox={`0 0 ${SHEET.wide} ${SHEET.high}`} className="min-h-0 w-full flex-1 touch-none select-none" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <rect width={SHEET.wide} height={SHEET.high} fill="#fff" onPointerDown={() => setPicked(null)} />
           {VIEWS.map(({ id, title, axes, note, x, y }) => {
@@ -268,6 +268,8 @@ export function NodeTest() {
                 </g>
                 {snap?.view === id && <g stroke="#e03131" strokeWidth="0.8" strokeDasharray="4 3">{snap.x !== undefined && <line x1={snap.x} x2={snap.x} y1={flat ? -200 : -400} y2={flat ? 200 : 10} />}{snap.y !== undefined && <line x1={id === 'side' || flat ? 0 : -180} x2={id === 'side' || flat ? BOX.long : 180} y1={-snap.y} y2={-snap.y} />}</g>}
                 {id === 'side' && show.nodes && floorOf(shape).slice(1, 3).map(([a, b]) => <rect key={a} x={a - 3} y={-b - 3} width="6" height="6" fill="#fff" stroke="#171717" pointerEvents="none" />)}
+                {/* The body edge in the side view: you see where the bend is, and you move it in the other views. */}
+                {id === 'side' && show.nodes && <rect x={shape['edge.x'] - 3} y={-shape['edge.y'] - 3} width="6" height="6" fill={active?.id === 'edge' ? litOf('edge') : '#fff'} stroke="#171717" pointerEvents="none" />}
                 {show.nodes && [...HANDLES].sort((a, b) => +(a.id === picked?.id) - +(b.id === picked?.id)).filter((h) => h.at[id]).map((h) => {
                   const [a, b] = h.at[id]!(shape), on = h.id === active?.id
                   return (
